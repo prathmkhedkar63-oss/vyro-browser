@@ -13,6 +13,9 @@ describe('YouTube Native Shield & DJ Engine', () => {
     expect(script).not.toContain('invidious');
     expect(script).not.toContain('piped');
     expect(script).toContain('ytd-enforcement-message-view-model');
+    expect(script).toContain('/youtubei/v1/player');
+    expect(script).toContain('adPlacements');
+    expect(script).toContain('savedMuted');
     expect(script).toContain("setPlaybackQualityRange('tiny', 'tiny')");
     expect(script).toContain("setPlaybackQualityRange('auto', 'hd2160')");
   });

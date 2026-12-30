@@ -54,7 +54,6 @@ const YOUTUBE_AD_PATH_PATTERNS = [
   '/get_midroll_info',
   'youtube.com/api/stats/qoe?adformat=',
   'youtube.com/pagead/',
-  'youtubei/v1/log_event',
 ] as const;
 
 /**

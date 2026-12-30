@@ -40,9 +40,8 @@ import {
 
 const execAsync = promisify(exec);
 const isMobilePreview = process.argv.includes('--mobile-preview');
-const DESKTOP_CHROME_TOP = 88;
-const MOBILE_CHROME_TOP = 94;
-const MOBILE_CHROME_BOTTOM = 76;
+let measuredTopInset = isMobilePreview ? 132 : 96;
+let measuredBottomInset = isMobilePreview ? 74 : 74;
 
 let mainWindow: BrowserWindow | null = null;
 let store: VyroDiskStore;
@@ -103,15 +102,13 @@ function layoutActiveViews(): void {
     const leftView = tabViews.get(leftId);
     const rightView = tabViews.get(rightId);
     const half = Math.floor(width / 2);
+    const top = Math.max(56, Math.round(measuredTopInset));
+    const bottom = Math.max(0, Math.round(measuredBottomInset));
+    const availH = Math.max(160, height - top - bottom);
     if (leftView && rightView) {
-      leftView.setBounds({ x: 0, y: DESKTOP_CHROME_TOP, width: half - 1, height: Math.max(200, height - DESKTOP_CHROME_TOP) });
+      leftView.setBounds({ x: 0, y: top, width: half - 1, height: availH });
       leftView.setVisible(true);
-      rightView.setBounds({
-        x: half + 1,
-        y: DESKTOP_CHROME_TOP,
-        width: width - half - 1,
-        height: Math.max(200, height - DESKTOP_CHROME_TOP),
-      });
+      rightView.setBounds({ x: half + 1, y: top, width: width - half - 1, height: availH });
       rightView.setVisible(true);
       return;
     }
@@ -119,21 +116,14 @@ function layoutActiveViews(): void {
 
   const activeView = tabViews.get(activeTab.id);
   if (!activeView) return;
-  if (isMobilePreview) {
-    activeView.setBounds({
-      x: 0,
-      y: MOBILE_CHROME_TOP,
-      width,
-      height: Math.max(200, height - MOBILE_CHROME_TOP - MOBILE_CHROME_BOTTOM),
-    });
-  } else {
-    activeView.setBounds({
-      x: 0,
-      y: DESKTOP_CHROME_TOP,
-      width,
-      height: Math.max(200, height - DESKTOP_CHROME_TOP),
-    });
-  }
+  const top = Math.max(56, Math.round(measuredTopInset));
+  const bottom = Math.max(0, Math.round(measuredBottomInset));
+  activeView.setBounds({
+    x: 0,
+    y: top,
+    width,
+    height: Math.max(160, height - top - bottom),
+  });
   activeView.setVisible(true);
 }
 
@@ -160,6 +150,12 @@ function ensureTabWebView(tab: TabItem): WebContentsView {
       preload: path.join(__dirname, 'webviewPreload.js'),
     },
   });
+
+  if (!tab.isDesktopMode) {
+    view.webContents.setUserAgent(
+      'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36',
+    );
+  }
 
   if (mainWindow) {
     mainWindow.contentView.addChildView(view);
@@ -630,10 +626,16 @@ function registerIpcHandlers(): void {
     return { ok: true };
   });
 
-  // UI overlay bounds visibility toggle via special settings or utility hook
+  // UI overlay & viewport inset sync from React DOM
   ipcMain.handle('vyro:ui:setOverlaysOpen', (event, open: boolean) => {
     assertTrustedIpc(event);
     overlaysOpen = Boolean(open);
+    layoutActiveViews();
+  });
+  ipcMain.handle('vyro:ui:setViewportInsets', (event, insets: { top: number; bottom: number }) => {
+    assertTrustedIpc(event);
+    if (Number.isFinite(insets?.top)) measuredTopInset = insets.top;
+    if (Number.isFinite(insets?.bottom)) measuredBottomInset = insets.bottom;
     layoutActiveViews();
   });
 
@@ -902,16 +904,18 @@ function registerIpcHandlers(): void {
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
-    width: isMobilePreview ? 412 : 1280,
-    height: isMobilePreview ? 896 : 820,
-    minWidth: isMobilePreview ? 390 : 960,
-    minHeight: isMobilePreview ? 720 : 620,
+    width: isMobilePreview ? 412 : 1240,
+    height: isMobilePreview ? 780 : 780,
+    useContentSize: true,
+    minWidth: isMobilePreview ? 390 : 920,
+    minHeight: isMobilePreview ? 640 : 600,
     frame: !isMobilePreview,
     resizable: !isMobilePreview,
     backgroundColor: '#030305',
     title: isMobilePreview ? 'VYRO Mobile Preview' : 'VYRO Browser',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
+      additionalArguments: isMobilePreview ? ['--vyro-mobile-preview'] : [],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -957,6 +961,130 @@ function createWindow(): void {
 
   if (process.env.VYRO_SMOKE_TEST === '1') {
     void runProductionSmokeTest(mainWindow, consoleErrors);
+  } else if (process.env.VYRO_SMOKE_MOBILE_2YT === '1') {
+    void runMobileTwoVideoSmokeTest(mainWindow, consoleErrors);
+  }
+}
+
+async function runMobileTwoVideoSmokeTest(win: BrowserWindow, consoleErrors: string[]): Promise<void> {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  try {
+    await sleep(1400);
+    const chromeCheck = (await win.webContents.executeJavaScript(`(() => {
+      const inspector = document.querySelector('[aria-label="Refresh mobile preview"]');
+      const minBtn = document.querySelector('[aria-label="Minimize window"]');
+      const closeBtn = document.querySelector('[aria-label="Close window"]');
+      const dock = document.querySelector('footer');
+      return {
+        hasInspectorBar: Boolean(inspector && minBtn && closeBtn),
+        dockRect: dock ? dock.getBoundingClientRect().toJSON() : null,
+        headerRect: document.querySelector('header')?.getBoundingClientRect().toJSON() ?? null,
+      };
+    })()`)) as { hasInspectorBar: boolean; dockRect: { top: number; bottom: number } | null; headerRect: { bottom: number } | null };
+
+    const videos = [
+      'https://m.youtube.com/watch?v=aqz-KE-bpKQ',
+      'https://m.youtube.com/watch?v=jNQXAC9IVRw',
+    ];
+    const results = [];
+    const targetTab = tabs[0];
+    const view = ensureTabWebView(targetTab);
+
+    for (const videoUrl of videos) {
+      targetTab.url = videoUrl;
+      broadcastState();
+      layoutActiveViews();
+      await sleep(150);
+      await view.webContents.loadURL(videoUrl);
+      await view.webContents.executeJavaScript(buildYouTubeShieldScript());
+      await sleep(2500);
+
+      // Simulate user tap to play once page is opened
+      await view.webContents.sendInputEvent({ type: 'mouseDown', x: 200, y: 120, button: 'left', clickCount: 1 });
+      await view.webContents.sendInputEvent({ type: 'mouseUp', x: 200, y: 120, button: 'left', clickCount: 1 });
+      await sleep(1200);
+      await view.webContents.executeJavaScript(`(() => {
+        const btn = document.querySelector('.ytp-large-play-button, button[aria-label="Play"]');
+        if (btn instanceof HTMLElement) btn.click();
+        const v = document.querySelector('video.html5-main-video') || document.querySelector('video');
+        if (v && v.paused) v.play().catch(() => {});
+      })()`);
+      await sleep(800);
+
+      const t0 = (await view.webContents.executeJavaScript(`(() => {
+        const v = document.querySelector('video.html5-main-video') || document.querySelector('video');
+        return { t: v ? Number(v.currentTime.toFixed(2)) : 0, paused: v ? v.paused : true };
+      })()`)) as { t: number; paused: boolean };
+
+      await sleep(10000);
+
+      const t10 = (await view.webContents.executeJavaScript(`(() => {
+        const videos = Array.from(document.querySelectorAll('video')).map((el) => ({
+          cls: el.className,
+          src: (el.currentSrc || el.src || '').slice(0, 80),
+          t: Number((el.currentTime || 0).toFixed(2)),
+          paused: el.paused,
+          readyState: el.readyState,
+          networkState: el.networkState,
+          err: el.error ? el.error.code : null,
+        }));
+        const v = videos.find((x) => x.t > 0 || x.readyState >= 2) || videos[0] || { t: 0, paused: true, readyState: 0 };
+        const adShowing = Boolean(document.querySelector('#movie_player.ad-showing, #movie_player.ad-interrupting'));
+        const enforcement = document.querySelector('ytd-enforcement-message-view-model');
+        return {
+          url: location.href,
+          videosCount: videos.length,
+          videos,
+          t: v.t,
+          paused: v.paused,
+          readyState: v.readyState,
+          adShowing,
+          popupVisible: Boolean(enforcement && getComputedStyle(enforcement).display !== 'none'),
+        };
+      })()`)) as { url: string; t: number; paused: boolean; readyState: number; adShowing: boolean; popupVisible: boolean; videosCount: number; videos: unknown[] };
+
+      results.push({
+        videoUrl,
+        startTime: t0.t,
+        endTime10s: t10.t,
+        progressed: Number((t10.t - t0.t).toFixed(2)),
+        paused: t10.paused,
+        readyState: t10.readyState,
+        videos: t10.videos,
+        adShowing: t10.adShowing,
+        popupVisible: t10.popupVisible,
+      });
+    }
+
+    const finalChrome = (await win.webContents.executeJavaScript(`(() => {
+      const dock = document.querySelector('footer');
+      const urlBar = document.querySelector('[aria-label="Active Page Bar"]');
+      return {
+        dockRect: dock ? dock.getBoundingClientRect().toJSON() : null,
+        urlBarRect: urlBar ? urlBar.getBoundingClientRect().toJSON() : null,
+      };
+    })()`)) as { dockRect: { top: number } | null; urlBarRect: { bottom: number } | null };
+
+    const viewBounds = view.getBounds();
+    const payload = { chromeCheck, finalChrome, viewBounds, results, consoleErrorCount: consoleErrors.length };
+    fs.writeFileSync(path.join(os.tmpdir(), 'vyro-mobile-2yt-result.json'), JSON.stringify(payload, null, 2), 'utf8');
+    console.log('MOBILE_2YT_RESULT:', JSON.stringify(payload));
+
+    const allOk =
+      chromeCheck.hasInspectorBar &&
+      finalChrome.urlBarRect &&
+      finalChrome.dockRect &&
+      viewBounds.y >= Math.floor(finalChrome.urlBarRect.bottom) - 1 &&
+      viewBounds.y + viewBounds.height <= Math.ceil(finalChrome.dockRect.top) + 1 &&
+      results.every((r) => r.progressed >= 6 && !r.adShowing && !r.popupVisible) &&
+      consoleErrors.length === 0;
+
+    if (!allOk) throw new Error(`Mobile 2-YT check failed: ${JSON.stringify(payload)}`);
+    win.destroy();
+    app.quit();
+  } catch (err) {
+    console.error('MOBILE_2YT_FAILED:', err);
+    app.exit(1);
   }
 }
 

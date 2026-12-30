@@ -57,9 +57,10 @@ export function createInitialYouTubeMediaState(): YouTubeMediaState {
 }
 
 /**
- * Generates an injectable native-YouTube shield and DJ control script.
- * Preserves youtube.com, Google auth, official HTML5 player, comments, and playlists.
- * Eliminates ad-block popups and auto-skips residual ad frames without pausing or reloading.
+ * Injectable native YouTube Shield & DJ Deck runtime:
+ * - Preserves youtube.com, Google auth, comments, and all normal video playback.
+ * - Strips adPlacements/playerAds from player JSON responses so ads never load (0ms delay).
+ * - Instant micro-tick skip fallback for any residual ad slots without stalling or muting the real video.
  */
 export function buildYouTubeShieldScript(): string {
   return `
@@ -69,6 +70,55 @@ export function buildYouTubeShieldScript(): string {
 
   const isYouTube = /(^|\\.)youtube\\.com$/i.test(location.hostname);
   if (!isYouTube) return;
+
+  function pruneAdKeys(obj) {
+    if (!obj || typeof obj !== 'object') return obj;
+    if ('adPlacements' in obj) obj.adPlacements = [];
+    if ('playerAds' in obj) obj.playerAds = [];
+    if ('adSlots' in obj) obj.adSlots = [];
+    if ('adBreakHeartbeatParams' in obj) delete obj.adBreakHeartbeatParams;
+    return obj;
+  }
+
+  // Strip ad metadata from initial bootstrap object if present
+  try {
+    if (window.ytInitialPlayerResponse) pruneAdKeys(window.ytInitialPlayerResponse);
+  } catch {}
+
+  // Intercept /youtubei/v1/player responses to strip ad payloads before player instantiation
+  if (!window.__vyroFetchPatched && typeof window.fetch === 'function') {
+    window.__vyroFetchPatched = true;
+    const origFetch = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const resp = await origFetch(input, init);
+      try {
+        const url = typeof input === 'string' ? input : input?.url || '';
+        if (url.includes('/youtubei/v1/player') || url.includes('/youtubei/v1/next')) {
+          const clone = resp.clone();
+          const text = await clone.text();
+          if (text.includes('adPlacements') || text.includes('playerAds') || text.includes('adSlots')) {
+            const parsed = JSON.parse(text);
+            const hasAds =
+              (Array.isArray(parsed?.adPlacements) && parsed.adPlacements.length > 0) ||
+              (Array.isArray(parsed?.playerAds) && parsed.playerAds.length > 0) ||
+              (Array.isArray(parsed?.adSlots) && parsed.adSlots.length > 0);
+            if (hasAds) {
+              const cleaned = JSON.stringify(pruneAdKeys(parsed));
+              const headers = new Headers(resp.headers);
+              headers.delete('content-length');
+              headers.delete('content-encoding');
+              return new Response(cleaned, {
+                status: resp.status,
+                statusText: resp.statusText,
+                headers,
+              });
+            }
+          }
+        }
+      } catch {}
+      return resp;
+    };
+  }
 
   const styleId = 'vyro-youtube-cosmetic-shield';
   if (!document.getElementById(styleId)) {
@@ -94,6 +144,8 @@ export function buildYouTubeShieldScript(): string {
   let eqFilters = [];
   let attachedVideo = null;
   let adBlockedCount = 0;
+  let mutedDuringAd = false;
+  let savedMuted = false;
 
   const EQ_GAINS = {
     flat: [0, 0, 0, 0, 0],
@@ -130,7 +182,7 @@ export function buildYouTubeShieldScript(): string {
       gainNode.connect(audioCtx.destination);
       attachedVideo = video;
     } catch {
-      // Cross-origin fallback: leave native HTML5 audio untouched so playback never stalls.
+      // Leave native HTML5 audio pipeline intact on cross-origin elements
     }
   }
 
@@ -139,29 +191,28 @@ export function buildYouTubeShieldScript(): string {
     const video = document.querySelector('video.html5-main-video') || document.querySelector('video');
     if (!video) return;
 
-    const adActive =
-      (player && player.classList.contains('ad-showing')) ||
-      document.querySelector('.ytp-ad-player-overlay, .ytp-ad-skip-button, .ytp-skip-ad-button');
+    const adActive = Boolean(
+      player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'))
+    );
 
     if (adActive) {
       adBlockedCount += 1;
+      if (!mutedDuringAd) {
+        savedMuted = video.muted;
+        mutedDuringAd = true;
+      }
+      video.muted = true;
       const skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-skip-ad-button, .ytp-ad-skip-button-modern');
-      if (skipBtn instanceof HTMLElement) {
-        skipBtn.click();
+      if (skipBtn instanceof HTMLElement) skipBtn.click();
+      if (Number.isFinite(video.duration) && video.duration > 0 && video.currentTime < video.duration - 0.05) {
+        video.currentTime = video.duration;
       }
-      if (Number.isFinite(video.duration) && video.duration > 0 && video.currentTime < video.duration - 0.15) {
-        video.muted = true;
-        video.currentTime = Math.max(0, video.duration - 0.05);
-      }
-      if (video.paused) {
-        video.play().catch(() => {});
-      }
-    } else if (video.muted && window.__vyroUnmuteAfterAd) {
-      video.muted = false;
-      window.__vyroUnmuteAfterAd = false;
+      if (video.paused) video.play().catch(() => {});
+    } else if (mutedDuringAd) {
+      video.muted = savedMuted;
+      mutedDuringAd = false;
     }
 
-    // Dismiss enforcement overlay if injected without reloading page
     const dismissBtn = document.querySelector('ytd-enforcement-message-view-model #dismiss-button button');
     if (dismissBtn instanceof HTMLElement) {
       dismissBtn.click();
@@ -172,7 +223,18 @@ export function buildYouTubeShieldScript(): string {
   const observer = new MutationObserver(() => {
     handleResidualAdState();
   });
-  observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+  observer.observe(document.documentElement, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['class'],
+  });
+
+  document.addEventListener('yt-navigate-finish', () => {
+    handleResidualAdState();
+    const v = document.querySelector('video.html5-main-video') || document.querySelector('video');
+    if (v && v.paused) v.play().catch(() => {});
+  });
 
   window.__vyroExecYouTube = (cmd) => {
     const video = document.querySelector('video.html5-main-video') || document.querySelector('video');
@@ -217,11 +279,8 @@ export function buildYouTubeShieldScript(): string {
         break;
       case 'setStealth144p':
         if (player && typeof player.setPlaybackQualityRange === 'function') {
-          if (cmd.enabled) {
-            player.setPlaybackQualityRange('tiny', 'tiny');
-          } else {
-            player.setPlaybackQualityRange('auto', 'hd2160');
-          }
+          if (cmd.enabled) player.setPlaybackQualityRange('tiny', 'tiny');
+          else player.setPlaybackQualityRange('auto', 'hd2160');
         }
         break;
       case 'next': {

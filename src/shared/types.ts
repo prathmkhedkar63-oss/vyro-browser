@@ -312,6 +312,7 @@ export interface VyroAPI {
     minimizeWindow?: () => Promise<void>;
     closeWindow?: () => Promise<void>;
     setOverlaysOpen?: (open: boolean) => Promise<void>;
+    setViewportInsets?: (insets: { top: number; bottom: number }) => Promise<void>;
     onBundleUpdated?: (callback: (payload: { stale: boolean }) => void) => () => void;
     onStateSync?: (callback: (payload: { tabs: TabItem[]; activeTabId: string | null }) => void) => () => void;
     onMediaSync?: (callback: (state: YouTubeMediaState) => void) => () => void;

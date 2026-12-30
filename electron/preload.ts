@@ -86,12 +86,15 @@ const vyroApi: VyroAPI = {
   },
   system: {
     getPlatform: () => 'electron',
-    isMobilePreview: () => process.argv.includes('--mobile-preview'),
+    isMobilePreview: () =>
+      process.argv.includes('--vyro-mobile-preview') || process.argv.includes('--mobile-preview'),
     refreshMobileBundle: () => ipcRenderer.invoke('vyro:system:refreshMobileBundle'),
     checkBundleUpdated: () => ipcRenderer.invoke('vyro:system:checkBundleUpdated'),
     minimizeWindow: () => ipcRenderer.invoke('vyro:system:minimizeWindow'),
     closeWindow: () => ipcRenderer.invoke('vyro:system:closeWindow'),
     setOverlaysOpen: (open: boolean) => ipcRenderer.invoke('vyro:ui:setOverlaysOpen', open),
+    setViewportInsets: (insets: { top: number; bottom: number }) =>
+      ipcRenderer.invoke('vyro:ui:setViewportInsets', insets),
     onBundleUpdated: (callback) => {
       const listener = (_evt: Electron.IpcRendererEvent, payload: { stale: boolean }) => {
         callback(payload);

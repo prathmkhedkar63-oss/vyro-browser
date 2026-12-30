@@ -117,6 +117,9 @@ export const App: React.FC = () => {
   const [refreshingBundle, setRefreshingBundle] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const readerRef = useRef<HTMLDivElement | null>(null);
+  const urlBarRef = useRef<HTMLDivElement | null>(null);
+  const headerRef = useRef<HTMLElement | null>(null);
+  const footerRef = useRef<HTMLElement | null>(null);
 
   const isElectron = window.vyro?.system.getPlatform() === 'electron';
   const isMobilePreview = window.vyro?.system.isMobilePreview() ?? false;
@@ -224,10 +227,24 @@ export const App: React.FC = () => {
     return () => vv.removeEventListener('resize', handleViewport);
   }, []);
 
-  // Sync native WebContentsView visibility when React overlays open/close
+  // Sync native WebContentsView bounds & visibility from actual DOM rects
   useEffect(() => {
     window.vyro?.system.setOverlaysOpen?.(anyOverlayOpen).catch(() => {});
   }, [anyOverlayOpen]);
+
+  const isHome = !activeTab || activeTab.url.startsWith('vyro://');
+
+  useEffect(() => {
+    const syncInsets = () => {
+      const topEl = !isHome && urlBarRef.current ? urlBarRef.current : headerRef.current;
+      const top = topEl ? Math.ceil(topEl.getBoundingClientRect().bottom) : 96;
+      const bottom = footerRef.current ? Math.ceil(footerRef.current.getBoundingClientRect().height) : 74;
+      window.vyro?.system.setViewportInsets?.({ top, bottom }).catch(() => {});
+    };
+    syncInsets();
+    window.addEventListener('resize', syncInsets);
+    return () => window.removeEventListener('resize', syncInsets);
+  }, [isHome, findBarOpen, isMobilePreview]);
 
   // Online / offline network listener
   useEffect(() => {
@@ -329,8 +346,7 @@ export const App: React.FC = () => {
     [activeTab, showToast],
   );
 
-  const isHome = !activeTab || activeTab.url.startsWith('vyro://');
-  const rootClasses = `h-full w-full flex flex-col bg-[#030305] text-[#FAFAFA] overflow-hidden relative ${
+  const rootClasses = `h-screen w-screen flex flex-col bg-[#030305] text-[#FAFAFA] overflow-hidden relative ${
     settings.reducedMotionOverride === 'reduce' ? 'vyro-reduced-motion' : ''
   }`;
 
@@ -397,7 +413,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Top Status / Mobile Preview Bar */}
-      <header className="shrink-0 z-20 px-4 pt-3 pb-2 bg-[#030305]/90 backdrop-blur-xl border-b border-white/[0.06]">
+      <header ref={headerRef} className="shrink-0 h-[56px] z-20 px-4 pt-2.5 pb-1.5 bg-[#030305] border-b border-white/[0.06] flex flex-col justify-between">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <VyroLogo size="md" privateMode={activeTab?.isPrivate} />
@@ -421,7 +437,7 @@ export const App: React.FC = () => {
         </div>
 
         {/* Light Pastel RGB Loading / Progress Bar */}
-        <div className="w-full h-[2px] bg-white/10 rounded-full overflow-hidden mt-2.5">
+        <div className="w-full h-[2px] bg-white/10 rounded-full overflow-hidden">
           <div
             className={`h-full pastel-rgb-bar transition-all duration-300 ${activeTab?.isLoading ? 'is-loading' : ''}`}
             style={{ width: activeTab?.isLoading ? '78%' : '100%', opacity: activeTab?.isLoading ? 1 : 0.72 }}
@@ -451,7 +467,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Main Content Area */}
-      <main className="flex-1 overflow-y-auto px-4 py-4">
+      <main className={`flex-1 overflow-y-auto ${isHome ? 'px-4 py-4' : 'p-0'}`}>
         {offline && <OfflineStateCard onRetry={() => setOffline(!navigator.onLine)} />}
 
         {isHome ? (
@@ -611,20 +627,24 @@ export const App: React.FC = () => {
             </div>
           </div>
         ) : (
-          /* Active Browsing State (Electron uses WebContentsView above; Web/Mobile renders iframe/card fallback) */
-          <div className="h-full flex flex-col gap-2 pb-20">
-            <div className="chrome-glass rounded-full px-3.5 py-2 flex items-center justify-between gap-2">
-              <button type="button" onClick={() => setPrivacyOpen(true)} className="flex items-center gap-1.5 text-[12px] text-cyan-200">
-                <Lock className="w-3.5 h-3.5" />
-                <span className="truncate max-w-[180px]">{currentDomain}</span>
+          /* Active Browsing State (Electron uses WebContentsView directly below this 40px strip) */
+          <div className="h-full flex flex-col">
+            <div
+              ref={urlBarRef}
+              aria-label="Active Page Bar"
+              className="shrink-0 h-[40px] px-3 bg-[#09090D] border-b border-white/10 flex items-center justify-between gap-2"
+            >
+              <button type="button" onClick={() => setPrivacyOpen(true)} className="flex items-center gap-1.5 text-[12px] text-cyan-200 min-w-0">
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{currentDomain}</span>
               </button>
-              <button type="button" onClick={() => setOmniboxOpen(true)} className="text-[11px] text-[#8E8E93]">
-                Tap to edit URL
+              <button type="button" onClick={() => setOmniboxOpen(true)} className="text-[11px] text-[#8E8E93] shrink-0">
+                Search / URL
               </button>
             </div>
 
             {!isElectron && (
-              <div className="flex-1 chrome-glass rounded-2xl overflow-hidden flex flex-col">
+              <div className="flex-1 overflow-hidden flex flex-col">
                 <iframe
                   title={activeTab.title}
                   src={activeTab.url}
@@ -668,10 +688,10 @@ export const App: React.FC = () => {
       )}
 
       {/* Floating Glass Bottom Navigation Dock */}
-      <footer className="shrink-0 z-30 px-4 pb-3 pt-1">
+      <footer ref={footerRef} className="shrink-0 h-[74px] z-30 px-4 flex items-center justify-center bg-[#030305] border-t border-white/[0.06]">
         <nav
           aria-label="Browser Navigation Dock"
-          className="max-w-md mx-auto chrome-glass chrome-glass-prism rounded-full px-4 py-2 flex items-center justify-between"
+          className="w-full max-w-md chrome-glass chrome-glass-prism rounded-full px-4 py-2 flex items-center justify-between"
         >
           <button
             type="button"
@@ -729,16 +749,16 @@ export const App: React.FC = () => {
         </nav>
       </footer>
 
-      {/* Micro-Elements */}
+      {/* Micro-Elements (hidden when native WebContentsView covers page so nothing clips) */}
       <FloatingHeadphonesPill
-        visible={settings.showFloatingHeadphones && !anyOverlayOpen}
+        visible={settings.showFloatingHeadphones && !anyOverlayOpen && (isHome || !isElectron)}
         isPlaying={media.isPlaying}
         stealthActive={media.stealth144p}
         onOpenDj={() => setDjOpen(true)}
         onActivateStealth={() => handleExecMedia({ type: 'setStealth144p', enabled: true })}
       />
       <FloatingTabBubble
-        visible={settings.showFloatingTabBubble && !anyOverlayOpen}
+        visible={settings.showFloatingTabBubble && !anyOverlayOpen && (isHome || !isElectron)}
         tab={activeTab}
         tabCount={tabs.length}
         onOpenTabs={() => setTabsOpen(true)}
