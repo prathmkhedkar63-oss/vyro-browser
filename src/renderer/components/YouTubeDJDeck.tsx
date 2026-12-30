@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import {
   ChevronDown,
   EyeOff,
@@ -13,7 +13,6 @@ import {
   Volume2,
 } from 'lucide-react';
 import type { EqPreset, MediaExecCommand, SleepTimerMinutes, YouTubeMediaState } from '../../shared/types';
-import { VyroLogo } from './VyroLogo';
 
 interface YouTubeDJDeckProps {
   open: boolean;
@@ -51,11 +50,20 @@ export const YouTubeDJDeck: React.FC<YouTubeDJDeckProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-40 bg-[#030305]/96 backdrop-blur-2xl overflow-y-auto px-4 pt-4 pb-8"
+      className="fixed inset-0 z-40 bg-black/94 backdrop-blur-3xl overflow-y-auto no-scrollbar px-5 pt-3 pb-8"
       role="region"
       aria-label="YouTube DJ Audio Deck"
     >
+      {/* Ambient iPhone Apple Music glow derived from album artwork */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-0 h-[55vh] opacity-30 blur-3xl -z-10 bg-cover bg-center scale-125"
+        style={{ backgroundImage: `url(${media.artwork})` }}
+      />
       <div className="max-w-md mx-auto flex flex-col gap-4">
+        {/* iOS Drag Handle */}
+        <div className="w-10 h-1 rounded-full bg-white/25 mx-auto" />
+
         {/* Header */}
         <div className="flex items-center justify-between">
           <button
@@ -66,7 +74,9 @@ export const YouTubeDJDeck: React.FC<YouTubeDJDeckProps> = ({
           >
             <ChevronDown className="w-5 h-5" />
           </button>
-          <VyroLogo size="sm" />
+          <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/75">
+            Now Playing
+          </span>
           <button
             type="button"
             onClick={onEnableStealth}
@@ -77,16 +87,18 @@ export const YouTubeDJDeck: React.FC<YouTubeDJDeckProps> = ({
           </button>
         </div>
 
-        {/* Cover Art */}
-        <div className="chrome-glass chrome-glass-prism rounded-[24px] p-4 flex flex-col items-center text-center gap-3">
+        {/* Cover Art â€” iPhone Apple Music Style */}
+        <div className="flex flex-col items-center text-center gap-4 pt-2">
           <img
             src={media.artwork}
             alt={media.title}
-            className="w-40 h-40 rounded-2xl object-cover border border-white/15 shadow-2xl"
+            className="w-60 h-60 rounded-[26px] object-cover border border-white/15 shadow-[0_28px_60px_-16px_rgba(0,0,0,0.9)]"
           />
-          <div className="w-full">
-            <h2 className="font-display text-[17px] font-semibold text-white line-clamp-1">{media.title}</h2>
-            <p className="text-[12px] text-[#8E8E93] mt-0.5">{media.channel}</p>
+          <div className="w-full text-left px-1">
+            <h2 className="font-display text-[20px] font-bold text-white tracking-tight line-clamp-1">
+              {media.title}
+            </h2>
+            <p className="text-[14px] text-white/60 mt-0.5 truncate">{media.channel}</p>
           </div>
 
           {/* Pastel RGB Scrubber */}

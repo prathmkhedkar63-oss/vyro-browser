@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+﻿import React, { useRef, useState } from 'react';
 import { Flame, Globe, LayoutGrid, Lock, Plus, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
 import type { ClosedTabEntry, TabItem } from '../../shared/types';
 
@@ -62,7 +62,7 @@ export const SliderTabs3D: React.FC<SliderTabs3DProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-40 bg-[#030305]/95 backdrop-blur-2xl flex flex-col justify-between px-4 pt-4 pb-6"
+      className="fixed inset-0 z-40 bg-[#000000]/95 backdrop-blur-3xl flex flex-col justify-between px-4 pt-4 pb-6"
       role="region"
       aria-label="3D Tab Switcher"
       onPointerMove={(e) => handlePointerMove(e.clientY)}
@@ -215,7 +215,7 @@ export const SliderTabs3D: React.FC<SliderTabs3DProps> = ({
                         {tab.title}
                       </h3>
                       <p className="text-[12px] text-zinc-400 mt-1.5">
-                        {tab.previewSummary || (tab.isPrivate ? 'Isolated Ephemeral Session' : 'Shield Active · DoH')}
+                        {tab.previewSummary || (tab.isPrivate ? 'Isolated Ephemeral Session' : 'Shield Active Â· DoH')}
                       </p>
                     </div>
 
@@ -246,7 +246,7 @@ export const SliderTabs3D: React.FC<SliderTabs3DProps> = ({
         </div>
       ) : (
         <div
-          className="flex-1 overflow-y-auto py-4 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 content-start"
+          className="flex-1 overflow-y-auto no-scrollbar py-4 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 content-start"
           style={{ perspective: '1000px' }}
         >
           {tabs.map((tab) => (

@@ -1,0 +1,55 @@
+{
+  "version": "1.1.0",
+  "target": "mobile",
+  "theme": {
+    "id": "ios-liquid-glass",
+    "name": "Apple iOS Liquid Glass",
+    "obsidian": "#000000",
+    "surface": "rgba(28, 30, 38, 0.62)",
+    "surfaceElevated": "rgba(40, 42, 52, 0.72)",
+    "surfaceSolid": "#0c0d12",
+    "ink": "#f5f7fa",
+    "inkMuted": "rgba(235, 235, 245, 0.60)",
+    "border": "rgba(255, 255, 255, 0.16)",
+    "specular": "rgba(255, 255, 255, 0.34)",
+    "blurPx": 32,
+    "saturatePct": 180,
+    "accent": "#a5f3fc",
+    "accentSecondary": "#ddd6fe",
+    "prismGradient": "linear-gradient(90deg, #a5f3fc 0%, #ddd6fe 25%, #fbcfe8 50%, #bbf7d0 75%, #fde68a 100%)",
+    "liquidChrome": "linear-gradient(145deg, #ffffff 0%, #e4e4e7 32%, #a1a1aa 62%, #f4f4f5 100%)"
+  },
+  "layout": {
+    "homeMode": "youtube-only",
+    "activeDockStyle": "floating-button",
+    "compactPillHeightPx": 32,
+    "compactPillMaxWidthPx": 236,
+    "musicButtonBesidePill": true,
+    "showTopBarOnActivePage": false,
+    "autoCompactOnScroll": true
+  },
+  "motion": {
+    "enable3dEffects": true,
+    "respectReducedMotion": true,
+    "springMs": 220
+  },
+  "youtubeTest": {
+    "mobileViewport": {
+      "width": 412,
+      "height": 780
+    },
+    "durationMs": 10000,
+    "maxAllowedBufferEvents": 2,
+    "minFramesExpected": 120,
+    "urls": [
+      "https://m.youtube.com/watch?v=aqz-KE-bpKQ",
+      "https://m.youtube.com/watch?v=jNQXAC9IVRw",
+      "https://m.youtube.com/watch?v=YE7VzlLtp-4",
+      "https://m.youtube.com/watch?v=LXb3EKWsInQ"
+    ]
+  },
+  "stitch": {
+    "projectId": "6302860229870543568",
+    "url": "https://stitch.google.com/projects/6302860229870543568"
+  }
+}

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
+  ChevronDown,
   Disc3,
   ExternalLink,
   Headphones,
@@ -15,6 +16,7 @@ import {
   RefreshCw,
   Search,
   Shield,
+  SkipBack,
   SkipForward,
   X,
 } from 'lucide-react';
@@ -33,8 +35,9 @@ import type {
 } from '../shared/types';
 import { createInitialYouTubeMediaState } from '../engine/youtubeShield';
 import { extractDomain, getDefaultFilterLists } from '../engine/filterEngine';
+import { getVyroControlConfig } from '../engine/vyroControlApi';
 import { safeSetElementHtml } from '../utils/sanitize';
-import { PlasmaOrb3D, VyroLogo } from './components/VyroLogo';
+import { VyroLogo } from './components/VyroLogo';
 import { SliderTabs3D } from './components/SliderTabs3D';
 import { YouTubeDJDeck } from './components/YouTubeDJDeck';
 import { FixedVideoPlayer } from './components/FixedVideoPlayer';
@@ -115,17 +118,21 @@ export const App: React.FC = () => {
   const [keyboardOffset, setKeyboardOffset] = useState(0);
   const [bundleStale, setBundleStale] = useState(false);
   const [refreshingBundle, setRefreshingBundle] = useState(false);
+  const [dockCompact, setDockCompact] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const readerRef = useRef<HTMLDivElement | null>(null);
-  const urlBarRef = useRef<HTMLDivElement | null>(null);
+  const inspectorRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
   const footerRef = useRef<HTMLElement | null>(null);
 
   const isElectron = window.vyro?.system.getPlatform() === 'electron';
   const isMobilePreview = window.vyro?.system.isMobilePreview() ?? false;
 
+  const controlCfg = useMemo(() => getVyroControlConfig(), []);
   const activeTab = useMemo(() => tabs.find((t) => t.id === activeTabId) ?? tabs[0], [tabs, activeTabId]);
   const currentDomain = useMemo(() => extractDomain(activeTab?.url ?? 'vyro://home'), [activeTab?.url]);
+  const isHome = !activeTab || activeTab.url.startsWith('vyro://');
+  const isYoutubePage = currentDomain.includes('youtube.com') || currentDomain.includes('youtu.be');
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -205,6 +212,23 @@ export const App: React.FC = () => {
     });
     const unsubMedia = api.system.onMediaSync?.((nextMedia) => setMedia(nextMedia));
     const unsubBundle = api.system.onBundleUpdated?.(({ stale }) => setBundleStale(stale));
+    const unsubScroll = api.system.onWebviewScroll?.((dir) => {
+      if (!isHome) setDockCompact(dir === 'down');
+    });
+    const unsubChrome = api.system.onChromeAction?.(async (action) => {
+      if (action === 'back') await api.tabs.goBack();
+      else if (action === 'forward') await api.tabs.goForward();
+      else if (action === 'newTab') {
+        await api.tabs.create({ url: 'vyro://home', activate: true });
+        setTabs(await api.tabs.list());
+        setActiveTabId(await api.tabs.getActiveId());
+      } else if (action === 'omnibox') setOmniboxOpen(true);
+      else if (action === 'expandDock') setDockCompact(false);
+      else if (action === 'dj') setDjOpen(true);
+      else if (action === 'tabs') setTabsOpen(true);
+      else if (action === 'menu') setMenuOpen(true);
+      else if (action === 'privacy') setPrivacyOpen(true);
+    });
     if (isMobilePreview) {
       api.system.checkBundleUpdated?.().then(({ stale }) => setBundleStale(stale)).catch(() => {});
     }
@@ -212,8 +236,10 @@ export const App: React.FC = () => {
       unsubState?.();
       unsubMedia?.();
       unsubBundle?.();
+      unsubScroll?.();
+      unsubChrome?.();
     };
-  }, [isMobilePreview]);
+  }, [isMobilePreview, isHome]);
 
   // Single visualViewport listener to avoid keyboard / bottom-toolbar overlap
   useEffect(() => {
@@ -232,19 +258,28 @@ export const App: React.FC = () => {
     window.vyro?.system.setOverlaysOpen?.(anyOverlayOpen).catch(() => {});
   }, [anyOverlayOpen]);
 
-  const isHome = !activeTab || activeTab.url.startsWith('vyro://');
+  // Morph bottom bar strictly on user scroll direction (via webviewPreload) or explicit toggle to avoid mid-load WebContentsView resize jumps
+  useEffect(() => {
+    if (isHome) {
+      setDockCompact(false);
+    }
+  }, [isHome]);
 
   useEffect(() => {
     const syncInsets = () => {
-      const topEl = !isHome && urlBarRef.current ? urlBarRef.current : headerRef.current;
-      const top = topEl ? Math.ceil(topEl.getBoundingClientRect().bottom) : 96;
-      const bottom = footerRef.current ? Math.ceil(footerRef.current.getBoundingClientRect().height) : 74;
+      const topEl = isHome ? headerRef.current : inspectorRef.current;
+      const top = topEl ? Math.ceil(topEl.getBoundingClientRect().bottom) : 0;
+      const bottom = footerRef.current ? Math.ceil(footerRef.current.getBoundingClientRect().height) : 48;
       window.vyro?.system.setViewportInsets?.({ top, bottom }).catch(() => {});
     };
     syncInsets();
+    const timer = window.setTimeout(syncInsets, 220);
     window.addEventListener('resize', syncInsets);
-    return () => window.removeEventListener('resize', syncInsets);
-  }, [isHome, findBarOpen, isMobilePreview]);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('resize', syncInsets);
+    };
+  }, [isHome, findBarOpen, isMobilePreview, dockCompact]);
 
   // Online / offline network listener
   useEffect(() => {
@@ -352,10 +387,12 @@ export const App: React.FC = () => {
 
   return (
     <div className={rootClasses} style={{ paddingBottom: keyboardOffset }}>
-      {/* Mobile APK Preview Upside Window Controls (Refresh if Updated / Minimize / Close) */}
+      {/* Mobile APK Preview Inspector Controls (Refresh if Updated / Minimize / Close) */}
       {isMobilePreview && (
         <div
-          className="shrink-0 z-50 h-9 px-3 bg-[#09090D] border-b border-white/10 flex items-center justify-between select-none"
+          ref={inspectorRef}
+          data-vyro-inspector="true"
+          className="shrink-0 z-50 h-8 px-3 bg-[#09090D] border-b border-white/10 flex items-center justify-between select-none"
           style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
         >
           <div className="flex items-center gap-2">
@@ -412,38 +449,40 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Top Status / Mobile Preview Bar */}
-      <header ref={headerRef} className="shrink-0 h-[56px] z-20 px-4 pt-2.5 pb-1.5 bg-[#030305] border-b border-white/[0.06] flex flex-col justify-between">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <VyroLogo size="md" privateMode={activeTab?.isPrivate} />
-            {activeTab?.isPrivate && (
-              <span className="text-[10px] uppercase tracking-[0.18em] text-violet-200 font-semibold">
-                Private
-              </span>
-            )}
+      {/* Top Header: Shown ONLY on Home / New Tab — completely removed during full-screen browsing */}
+      {isHome ? (
+        <header ref={headerRef} className="shrink-0 h-[56px] z-20 px-4 pt-2.5 pb-1.5 bg-[#030305] border-b border-white/[0.06] flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <VyroLogo size="md" privateMode={activeTab?.isPrivate} />
+              {activeTab?.isPrivate && (
+                <span className="text-[10px] uppercase tracking-[0.18em] text-violet-200 font-semibold">
+                  Private
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPrivacyOpen(true)}
+                className="st-action-3d chrome-glass px-3 py-1 rounded-full text-[11px] font-medium text-zinc-200 flex items-center gap-1.5"
+              >
+                <Shield className={`w-3.5 h-3.5 ${privacy.globalShieldsEnabled ? 'text-cyan-200' : 'text-amber-300'}`} />
+                <span className="tabular-nums">{privacy.totalBlocked} Blocked</span>
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setPrivacyOpen(true)}
-              className="st-action-3d chrome-glass px-3 py-1 rounded-full text-[11px] font-medium text-zinc-200 flex items-center gap-1.5"
-            >
-              <Shield className={`w-3.5 h-3.5 ${privacy.globalShieldsEnabled ? 'text-cyan-200' : 'text-amber-300'}`} />
-              <span className="tabular-nums">{privacy.totalBlocked} Blocked</span>
-            </button>
+          <div className="w-full h-[2px] bg-white/10 rounded-full overflow-hidden">
+            <div className="h-full pastel-rgb-bar w-full opacity-72" />
           </div>
+        </header>
+      ) : activeTab?.isLoading ? (
+        <div className="shrink-0 w-full h-[2px] bg-white/10 overflow-hidden z-20">
+          <div className="h-full pastel-rgb-bar is-loading w-[78%]" />
         </div>
-
-        {/* Light Pastel RGB Loading / Progress Bar */}
-        <div className="w-full h-[2px] bg-white/10 rounded-full overflow-hidden">
-          <div
-            className={`h-full pastel-rgb-bar transition-all duration-300 ${activeTab?.isLoading ? 'is-loading' : ''}`}
-            style={{ width: activeTab?.isLoading ? '78%' : '100%', opacity: activeTab?.isLoading ? 1 : 0.72 }}
-          />
-        </div>
-      </header>
+      ) : null}
 
       {/* Find-in-Page Bar */}
       {findBarOpen && (
@@ -467,182 +506,216 @@ export const App: React.FC = () => {
       )}
 
       {/* Main Content Area */}
-      <main className={`flex-1 overflow-y-auto ${isHome ? 'px-4 py-4' : 'p-0'}`}>
+      <main className={`flex-1 overflow-y-auto no-scrollbar ${isHome ? 'px-4 py-4' : 'p-0'}`}>
         {offline && <OfflineStateCard onRetry={() => setOffline(!navigator.onLine)} />}
 
         {isHome ? (
-          <div className="max-w-3xl mx-auto flex flex-col gap-3.5 pb-20">
-            {/* 3D Liquid Chrome Privacy Hero */}
-            <section
+          <div className="max-w-md mx-auto flex flex-col gap-5 pb-6 pt-1">
+            {/* iOS 26 Liquid Glass Compact Privacy Shield Pill */}
+            <button
+              type="button"
               onClick={() => setPrivacyOpen(true)}
-              className="st-action-3d chrome-glass chrome-glass-prism rounded-[22px] p-4 flex items-center gap-4 cursor-pointer"
+              className="st-action-3d chrome-glass chrome-glass-prism rounded-full px-4 py-2.5 flex items-center justify-between w-full"
             >
-              <PlasmaOrb3D size={64} paused={!privacy.globalShieldsEnabled} />
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] uppercase tracking-[0.16em] text-[#8E8E93]">Privacy Shield</span>
-                  <span className="text-[11px] font-semibold text-cyan-200">
-                    {privacy.globalShieldsEnabled ? 'ACTIVE' : 'PAUSED'}
-                  </span>
-                </div>
-                <p className="font-display text-[20px] font-bold text-white tabular-nums mt-0.5">
-                  {privacy.totalBlocked.toLocaleString()} Blocked
-                </p>
-                <p className="text-[12px] text-[#8E8E93]">
-                  Trackers · DoH ({privacy.dohProvider}) · TLS 1.3
-                </p>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Shield className={`w-4 h-4 shrink-0 ${privacy.globalShieldsEnabled ? 'text-emerald-400' : 'text-amber-300'}`} />
+                <span className="text-[13px] font-medium text-white tabular-nums truncate">
+                  {privacy.totalBlocked.toLocaleString()} Blocked · DoH Encrypted
+                </span>
+              </div>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
+                  privacy.globalShieldsEnabled
+                    ? 'bg-emerald-500/18 text-emerald-300 border border-emerald-400/25'
+                    : 'bg-amber-500/18 text-amber-300 border border-amber-400/25'
+                }`}
+              >
+                {privacy.globalShieldsEnabled ? 'Active' : 'Paused'}
+              </span>
+            </button>
+
+            {/* Safari iOS 4x2 Favorites Squircle Grid */}
+            <section aria-label="Pinned Sites">
+              <div className="flex items-center justify-between mb-3 px-1">
+                <span className="text-[13px] font-semibold text-white/85">Favorites</span>
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen(true)}
+                  className="text-[12px] font-medium text-cyan-200 hover:text-white"
+                >
+                  Tools
+                </button>
+              </div>
+              <div className="grid grid-cols-4 gap-x-3 gap-y-4">
+                {shortcuts.map((sc) => {
+                  const key = sc.title.toLowerCase();
+                  const badgeStyle = key.includes('youtube')
+                    ? { bg: 'bg-[#ff0033]', fg: 'text-white', label: '▶' }
+                    : key.includes('github')
+                      ? { bg: 'bg-white', fg: 'text-black', label: 'GH' }
+                      : key.includes('reddit')
+                        ? { bg: 'bg-[#ff4500]', fg: 'text-white', label: 'r/' }
+                        : key === 'x'
+                          ? { bg: 'bg-zinc-900 border border-white/20', fg: 'text-white', label: '𝕏' }
+                          : key.includes('proton')
+                            ? { bg: 'bg-[#6d4aff]', fg: 'text-white', label: 'P' }
+                            : key.includes('maps')
+                              ? { bg: 'bg-gradient-to-br from-cyan-400 to-blue-500', fg: 'text-white', label: '⌖' }
+                              : key.includes('wiki')
+                                ? { bg: 'bg-zinc-100', fg: 'text-zinc-900 font-serif', label: 'W' }
+                                : { bg: 'bg-zinc-100', fg: 'text-zinc-900', label: sc.title.slice(0, 1).toUpperCase() };
+                  return (
+                    <button
+                      key={sc.id}
+                      type="button"
+                      onClick={() => handleNavigate(sc.url)}
+                      className="st-action-3d flex flex-col items-center gap-1.5 group"
+                    >
+                      <span className="w-[60px] h-[60px] rounded-[18px] chrome-glass flex items-center justify-center shadow-lg">
+                        <span className={`w-8 h-8 rounded-[10px] flex items-center justify-center text-[13px] font-bold ${badgeStyle.bg} ${badgeStyle.fg}`}>
+                          {badgeStyle.label}
+                        </span>
+                      </span>
+                      <span className="text-[11px] font-medium text-white/85 truncate max-w-[68px]">{sc.title}</span>
+                    </button>
+                  );
+                })}
               </div>
             </section>
 
-            {/* Clean Search Pill (Omnibox Trigger) */}
+            {/* Clean Apple iOS Search Pill */}
             <button
               type="button"
               onClick={() => setOmniboxOpen(true)}
-              className="st-action-3d chrome-glass rounded-full px-4 py-3 flex items-center gap-3 w-full text-left"
+              className="st-action-3d chrome-glass chrome-glass-prism rounded-full px-4 py-3 flex items-center gap-3 w-full text-left"
             >
-              <span className="px-2 py-0.5 rounded-full bg-white/10 text-[11px] font-semibold uppercase text-zinc-200">
+              <Search className="w-4 h-4 text-white/55 shrink-0" />
+              <span className="flex-1 text-[14px] text-white/60">Search privately or enter URL</span>
+              <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-semibold uppercase text-cyan-200">
                 {settings.searchEngine === 'duckduckgo' ? 'DDG' : settings.searchEngine}
               </span>
-              <span className="flex-1 text-[14px] text-[#8E8E93]">Search privately or enter URL</span>
-              <Search className="w-4 h-4 text-zinc-400" />
             </button>
 
-            {/* Dedicated Persistent YouTube Block (Separate from Pinned Sites) */}
+            {/* Upgraded iPhone Apple Music–Styled YouTube Player Card on Home (with playable YouTube songs) */}
             <section
-              aria-label="Persistent YouTube Player"
-              className="chrome-glass chrome-glass-prism rounded-[22px] p-4 flex flex-col gap-3"
+              aria-label="YouTube Home Music Player"
+              className="relative overflow-hidden chrome-glass chrome-glass-prism rounded-[26px] p-4 flex flex-col gap-3.5"
             >
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8E8E93]">
-                  YOUTUBE · PERSISTENT NATIVE
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => handleNavigate(media.url)}
-                    className="st-action-3d px-2.5 py-0.5 rounded-full bg-white/10 text-[11px] text-cyan-200 flex items-center gap-1"
-                  >
-                    <span>Open YT</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDjOpen(true)}
-                    className="st-action-3d px-2.5 py-0.5 rounded-full bg-white/10 text-[11px] text-white"
-                  >
-                    {media.speed}x · {media.stealth144p ? '144p' : 'Auto'}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-10 -left-10 w-44 h-44 rounded-full blur-3xl opacity-30 bg-cover bg-center"
+                style={{ backgroundImage: `url(${media.artwork})` }}
+              />
+              <div className="relative flex items-center gap-3.5">
                 <img
                   src={media.artwork}
                   alt={media.title}
-                  className="w-14 h-14 rounded-xl object-cover border border-white/10 shrink-0"
+                  className="w-16 h-16 rounded-[18px] object-cover border border-white/20 shadow-2xl shrink-0"
                 />
                 <div className="min-w-0 flex-1">
-                  <h2 className="font-display text-[15px] font-semibold text-white truncate">{media.title}</h2>
-                  <p className="text-[12px] text-[#8E8E93] truncate">{media.channel}</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-cyan-200">
+                      YouTube Music
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleNavigate('https://m.youtube.com')}
+                      className="text-[11px] font-semibold text-white/80 hover:text-white flex items-center gap-1"
+                    >
+                      <span>Open YT</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </button>
+                  </div>
+                  <h2 className="font-display text-[15px] font-bold text-white truncate mt-0.5">{media.title}</h2>
+                  <p className="text-[12px] text-[var(--vyro-chrome-muted)] truncate">{media.channel}</p>
                 </div>
               </div>
 
-              <div className="w-full h-1 bg-white/10 rounded-full overflow-hidden">
-                <div className="h-full pastel-rgb-bar w-[48%]" />
+              <div className="relative w-full h-1.5 bg-white/10 rounded-full overflow-hidden">
+                <div className="h-full pastel-rgb-bar w-[52%] rounded-full" />
               </div>
 
-              <div className="flex items-center justify-between pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => setDjOpen(true)}
-                  className="st-action-3d text-[12px] text-cyan-200 flex items-center gap-1.5"
-                >
-                  <Disc3 className="w-4 h-4" />
-                  <span>Open DJ Deck</span>
-                </button>
-                <div className="flex items-center gap-2">
+              <div className="relative flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setDjOpen(true)}
+                    className="st-action-3d px-2.5 py-1 rounded-full bg-white/10 text-[11px] font-semibold text-white"
+                  >
+                    {media.speed}x · {media.eq.toUpperCase()}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExecMedia({ type: 'setStealth144p', enabled: !media.stealth144p })}
+                    className="st-action-3d px-2.5 py-1 rounded-full bg-white/10 text-[11px] font-medium text-cyan-200"
+                  >
+                    {media.stealth144p ? '144p On' : '144p'}
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleExecMedia({ type: 'prev' })}
+                    aria-label="Previous Song"
+                    className="st-action-3d w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-white"
+                  >
+                    <SkipBack className="w-3.5 h-3.5" />
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleExecMedia({ type: 'togglePlay' })}
                     aria-label={media.isPlaying ? 'Pause YouTube' : 'Play YouTube'}
-                    className="st-action-3d chrome-pill-button w-9 h-9 rounded-full flex items-center justify-center"
+                    className="st-action-3d chrome-pill-button w-10 h-10 rounded-full flex items-center justify-center shadow-xl"
                   >
                     {media.isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleExecMedia({ type: 'next' })}
-                    aria-label="Next Track"
-                    className="st-action-3d chrome-glass w-9 h-9 rounded-full flex items-center justify-center text-white"
+                    aria-label="Next Song"
+                    className="st-action-3d w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-white"
                   >
-                    <SkipForward className="w-4 h-4" />
+                    <SkipForward className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
-            </section>
 
-            {/* Quick Access & Pinned Sites (Separate from Persistent YouTube Block) */}
-            <section aria-label="Pinned Sites">
-              <span className="text-[11px] uppercase tracking-[0.16em] text-[#8E8E93] block mb-2">Pinned Sites</span>
-              <div className="grid grid-cols-4 gap-2.5">
-                {shortcuts.map((sc) => (
+              {/* Playable YouTube Songs List */}
+              <div className="relative flex flex-col gap-1.5 pt-1 border-t border-white/10">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-[10px] uppercase tracking-[0.14em] text-white/55">Songs from YouTube</span>
                   <button
-                    key={sc.id}
                     type="button"
-                    onClick={() => handleNavigate(sc.url)}
-                    className="st-action-3d chrome-glass rounded-2xl py-3 px-2 flex flex-col items-center gap-1.5"
+                    onClick={() => setTabsOpen(true)}
+                    className="text-[11px] font-medium text-cyan-200"
                   >
-                    <span className="w-7 h-7 rounded-full bg-white/10 flex items-center justify-center text-[12px] font-bold text-white">
-                      {sc.title.slice(0, 2).toUpperCase()}
-                    </span>
-                    <span className="text-[11px] font-medium text-zinc-200 truncate max-w-full">{sc.title}</span>
+                    {tabs.length} Open Tabs · 3D View
+                  </button>
+                </div>
+                {media.queue.slice(0, 3).map((track) => (
+                  <button
+                    key={track.id}
+                    type="button"
+                    onClick={async () => {
+                      await handleExecMedia({ type: 'playQueueTrack', track });
+                      await handleNavigate(track.url.replace('www.youtube.com', 'm.youtube.com'));
+                    }}
+                    className="st-action-3d flex items-center gap-2.5 p-1.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] text-left"
+                  >
+                    <img src={track.artwork} alt={track.title} className="w-10 h-10 rounded-xl object-cover shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[12px] font-semibold text-white truncate">{track.title}</p>
+                      <p className="text-[11px] text-white/55 truncate">{track.channel}</p>
+                    </div>
+                    <span className="text-[10px] text-cyan-200 tabular-nums pr-1 shrink-0">{track.duration}</span>
                   </button>
                 ))}
               </div>
             </section>
-
-            {/* Quick Access Pills */}
-            <div className="flex gap-2 overflow-x-auto no-scrollbar">
-              <button
-                type="button"
-                onClick={() => setTabsOpen(true)}
-                className="st-action-3d chrome-glass px-3.5 py-2 rounded-full text-[12px] text-zinc-200 shrink-0"
-              >
-                {tabs.length} Open Tabs · 3D View
-              </button>
-              <button
-                type="button"
-                onClick={() => setPdfOpen(true)}
-                className="st-action-3d chrome-glass px-3.5 py-2 rounded-full text-[12px] text-zinc-200 shrink-0"
-              >
-                PDF & Docs Studio
-              </button>
-              <button
-                type="button"
-                onClick={() => setLibrarySection('vault')}
-                className="st-action-3d chrome-glass px-3.5 py-2 rounded-full text-[12px] text-zinc-200 shrink-0"
-              >
-                Biometric Vault
-              </button>
-            </div>
           </div>
         ) : (
-          /* Active Browsing State (Electron uses WebContentsView directly below this 40px strip) */
+          /* Full-Screen Active Browsing (WebContentsView occupies full screen above bottom bar) */
           <div className="h-full flex flex-col">
-            <div
-              ref={urlBarRef}
-              aria-label="Active Page Bar"
-              className="shrink-0 h-[40px] px-3 bg-[#09090D] border-b border-white/10 flex items-center justify-between gap-2"
-            >
-              <button type="button" onClick={() => setPrivacyOpen(true)} className="flex items-center gap-1.5 text-[12px] text-cyan-200 min-w-0">
-                <Lock className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{currentDomain}</span>
-              </button>
-              <button type="button" onClick={() => setOmniboxOpen(true)} className="text-[11px] text-[#8E8E93] shrink-0">
-                Search / URL
-              </button>
-            </div>
-
             {!isElectron && (
               <div className="flex-1 overflow-hidden flex flex-col">
                 <iframe
@@ -687,78 +760,165 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Floating Glass Bottom Navigation Dock */}
-      <footer ref={footerRef} className="shrink-0 h-[74px] z-30 px-4 flex items-center justify-center bg-[#030305] border-t border-white/[0.06]">
-        <nav
-          aria-label="Browser Navigation Dock"
-          className="w-full max-w-md chrome-glass chrome-glass-prism rounded-full px-4 py-2 flex items-center justify-between"
-        >
-          <button
-            type="button"
-            onClick={() => window.vyro.tabs.goBack()}
-            aria-label="Back"
-            className="st-action-3d p-1.5 text-zinc-300 hover:text-white"
+      {/* Downside Navigation Dock: Full-bleed webpage in Electron compact mode (floating Shadow-DOM pill renders over webpage) */}
+      <footer
+        ref={footerRef}
+        className={`shrink-0 z-30 flex items-center justify-center bg-[#000000] transition-all duration-200 ${
+          !isHome && dockCompact
+            ? isElectron
+              ? 'h-0 overflow-hidden border-0 p-0'
+              : 'h-[40px] px-2'
+            : 'h-[66px] px-2 border-t border-white/[0.06]'
+        }`}
+      >
+        {!isHome && dockCompact ? (
+          <div className="flex items-center justify-center gap-2">
+            <div className="h-[32px] max-w-[236px] chrome-glass chrome-glass-prism rounded-full px-3 flex items-center gap-2 shadow-2xl">
+              <button
+                type="button"
+                onClick={() => setOmniboxOpen(true)}
+                className="min-w-0 flex items-center gap-1.5 text-[12px] text-zinc-100 font-medium"
+              >
+                <Lock className="w-3 h-3 text-cyan-200 shrink-0" />
+                <span className="truncate max-w-[128px]">{currentDomain}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDockCompact(false)}
+                aria-label="Expand browser bar"
+                className="st-action-3d text-zinc-300 hover:text-white flex items-center gap-0.5 text-[11px] tabular-nums shrink-0"
+              >
+                <span>{tabs.length}</span>
+                <svg
+                  viewBox="0 0 24 24"
+                  width="15"
+                  height="15"
+                  fill="none"
+                  aria-hidden="true"
+                  className="drop-shadow-[0_1px_4px_rgba(165,243,252,0.45)]"
+                >
+                  <defs>
+                    <linearGradient id="vyro-dock-arrow-3d" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#ffffff" />
+                      <stop offset="55%" stopColor="#a5f3fc" />
+                      <stop offset="100%" stopColor="#38bdf8" />
+                    </linearGradient>
+                  </defs>
+                  <path
+                    d="M12 4L4.5 14.5H9.5V20H14.5V14.5H19.5L12 4Z"
+                    fill="url(#vyro-dock-arrow-3d)"
+                    stroke="rgba(255,255,255,0.65)"
+                    strokeWidth="0.9"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            </div>
+            {controlCfg.layout.musicButtonBesidePill && (
+              <button
+                type="button"
+                onClick={() => setDjOpen(true)}
+                aria-label="Open iPhone Music Player"
+                title="Open YouTube Music Deck"
+                className={`st-action-3d chrome-glass chrome-glass-prism w-[32px] h-[32px] rounded-full flex items-center justify-center shrink-0 shadow-2xl ${
+                  isYoutubePage || media.isPlaying ? 'text-cyan-200 ring-1 ring-cyan-200/40' : 'text-zinc-200'
+                }`}
+              >
+                <Disc3 className={`w-4 h-4 ${media.isPlaying ? 'animate-spin' : ''}`} />
+              </button>
+            )}
+          </div>
+        ) : (
+          <nav
+            aria-label="Browser Navigation Dock"
+            className="w-full max-w-2xl h-[50px] chrome-glass chrome-glass-prism rounded-full px-3.5 flex items-center justify-between shadow-2xl"
           >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => window.vyro.tabs.goForward()}
-            aria-label="Forward"
-            className="st-action-3d p-1.5 text-zinc-300 hover:text-white"
-          >
-            <ArrowRight className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={async () => {
-              await window.vyro.tabs.create({ url: 'vyro://home', activate: true });
-              setTabs(await window.vyro.tabs.list());
-              setActiveTabId(await window.vyro.tabs.getActiveId());
-            }}
-            aria-label="New Tab"
-            className="st-action-3d chrome-pill-button w-9 h-9 rounded-full flex items-center justify-center"
-          >
-            <Plus className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setDjOpen(true)}
-            aria-label="YouTube DJ Deck"
-            className="st-action-3d p-1.5 text-cyan-200"
-          >
-            <Headphones className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setTabsOpen(true)}
-            aria-label="Open 3D Tab Switcher"
-            className="st-action-3d px-2 py-0.5 rounded-md border border-white/25 text-[11px] font-bold tabular-nums flex items-center gap-1"
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span>{tabs.length}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMenuOpen(true)}
-            aria-label="Open Tool Center"
-            className="st-action-3d p-1.5 text-zinc-300 hover:text-white"
-          >
-            <MoreHorizontal className="w-4 h-4" />
-          </button>
-        </nav>
+            <button
+              type="button"
+              onClick={() => window.vyro.tabs.goBack()}
+              aria-label="Back"
+              className="st-action-3d p-1.5 text-zinc-300 hover:text-white"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => window.vyro.tabs.goForward()}
+              aria-label="Forward"
+              className="st-action-3d p-1.5 text-zinc-300 hover:text-white"
+            >
+              <ArrowRight className="w-4 h-4" />
+            </button>
+            {!isHome && (
+              <button
+                type="button"
+                onClick={() => setOmniboxOpen(true)}
+                className="flex-1 mx-1.5 py-1.5 px-3 rounded-full bg-white/10 text-[12px] text-zinc-100 truncate text-center"
+              >
+                {currentDomain}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={async () => {
+                await window.vyro.tabs.create({ url: 'vyro://home', activate: true });
+                setTabs(await window.vyro.tabs.list());
+                setActiveTabId(await window.vyro.tabs.getActiveId());
+              }}
+              aria-label="New Tab"
+              className="st-action-3d chrome-pill-button w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setDjOpen(true)}
+              aria-label="YouTube DJ Deck"
+              className="st-action-3d p-1.5 text-cyan-200"
+            >
+              <Headphones className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setTabsOpen(true)}
+              aria-label="Open 3D Tab Switcher"
+              className="st-action-3d px-2.5 py-1 rounded-full border border-white/25 text-[11px] font-bold tabular-nums flex items-center gap-1"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>{tabs.length}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              aria-label="Open Tool Center"
+              className="st-action-3d p-1.5 text-zinc-300 hover:text-white"
+            >
+              <MoreHorizontal className="w-4 h-4" />
+            </button>
+            {!isHome && (
+              <button
+                type="button"
+                onClick={() => setDockCompact(true)}
+                aria-label="Minimize bar to full-screen"
+                className="st-action-3d p-1.5 text-zinc-400 hover:text-white"
+              >
+                <ChevronDown className="w-4 h-4" />
+              </button>
+            )}
+          </nav>
+        )}
       </footer>
 
-      {/* Micro-Elements (hidden when native WebContentsView covers page so nothing clips) */}
+      {/* Micro-Elements (strictly floating during web mode only — never cluttering Home) */}
       <FloatingHeadphonesPill
-        visible={settings.showFloatingHeadphones && !anyOverlayOpen && (isHome || !isElectron)}
+        visible={settings.showFloatingHeadphones && !anyOverlayOpen && !isHome && !isElectron}
         isPlaying={media.isPlaying}
         stealthActive={media.stealth144p}
         onOpenDj={() => setDjOpen(true)}
         onActivateStealth={() => handleExecMedia({ type: 'setStealth144p', enabled: true })}
       />
       <FloatingTabBubble
-        visible={settings.showFloatingTabBubble && !anyOverlayOpen && (isHome || !isElectron)}
+        visible={settings.showFloatingTabBubble && !anyOverlayOpen && !isHome && !isElectron}
         tab={activeTab}
         tabCount={tabs.length}
         onOpenTabs={() => setTabsOpen(true)}

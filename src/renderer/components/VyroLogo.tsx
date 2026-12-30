@@ -10,17 +10,28 @@ interface VyroLogoProps {
  */
 export const VyroLogo: React.FC<VyroLogoProps> = ({ size = 'md', privateMode = false }) => {
   const sizeClass =
-    size === 'lg' ? 'text-[30px] tracking-[0.26em]' : size === 'sm' ? 'text-[17px] tracking-[0.2em]' : 'text-[21px] tracking-[0.24em]';
+    size === 'lg' ? 'text-[30px] tracking-[0.04em]' : size === 'sm' ? 'text-[17px] tracking-[0.02em]' : 'text-[22px] tracking-[-0.02em]';
+  const imgSize = size === 'lg' ? 34 : size === 'sm' ? 20 : 24;
   return (
-    <span
-      className={`font-display font-bold select-none bg-clip-text text-transparent ${sizeClass}`}
-      style={{
-        backgroundImage: privateMode
-          ? 'linear-gradient(135deg, #F5F3FF 0%, #DDD6FE 45%, #A5F3FC 100%)'
-          : 'linear-gradient(135deg, #FFFFFF 0%, #D4D4D8 48%, #A1A1AA 100%)',
-      }}
-    >
-      VYRO
+    <span className="inline-flex items-center gap-2 select-none">
+      <img
+        src="./vyro-logo.svg"
+        alt=""
+        width={imgSize}
+        height={imgSize}
+        className="shrink-0 rounded-[24%]"
+        draggable={false}
+      />
+      <span
+        className={`font-display font-bold bg-clip-text text-transparent ${sizeClass}`}
+        style={{
+          backgroundImage: privateMode
+            ? 'linear-gradient(135deg, #FFFFFF 0%, #DDD6FE 55%, #A5F3FC 100%)'
+            : 'linear-gradient(180deg, #FFFFFF 0%, #E4E4E7 100%)',
+        }}
+      >
+        VYRO
+      </span>
     </span>
   );
 };

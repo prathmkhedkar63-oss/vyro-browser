@@ -46,15 +46,36 @@ const TRACKER_DOMAIN_RULES = [
   'analytics.tiktok.com',
 ] as const;
 
+export const BUILTIN_YOUTUBE_RULES_TEXT = `
+! VYRO YouTube Shield (Native Mode) — Preserves video streams, captions, playlists, and Google Auth
+||ads.youtube.com^
+||youtube.com/pagead/
+||youtube.com/api/stats/ads^
+||youtube.com/get_midroll_info^
+||youtube.com/youtubei/v1/player/ad_break^
+||s.youtube.com/api/stats/qoe?adformat=
+@@||googlevideo.com^
+@@||youtube.com/youtubei/v1/player?
+@@||youtube.com/youtubei/v1/next^
+@@||youtube.com/api/timedtext^
+@@||accounts.google.com^
+`;
+
 const YOUTUBE_AD_PATH_PATTERNS = [
   '/pagead/',
   '/api/stats/ads',
-  '/api/stats/atr',
-  '/ptracking',
   '/get_midroll_info',
+  '/youtubei/v1/player/ad_break',
   'youtube.com/api/stats/qoe?adformat=',
+  's.youtube.com/api/stats/qoe?adformat=',
   'youtube.com/pagead/',
 ] as const;
+
+export function isYouTubeSessionCookie(domain: string | undefined | null): boolean {
+  if (!domain) return false;
+  const clean = domain.toLowerCase().replace(/^\./, '');
+  return clean === 'youtube.com' || clean.endsWith('.youtube.com') || clean === 'youtu.be';
+}
 
 /**
  * Normalizes a URL or omnibox search query using the active privacy search engine.
@@ -146,26 +167,35 @@ export function evaluateNetworkRequest(
     return { blocked: false, category: 'allow', reason: 'googlevideo-media-preserved' };
   }
 
-  // Critical guarantee 2: Never block Google Auth, core YouTube player scripts, or primary watch/player APIs.
-  if (
-    hostMatchesRule(hostname, 'accounts.google.com') ||
-    hostMatchesRule(hostname, 'ytimg.com') ||
-    hostMatchesRule(hostname, 'ggpht.com') ||
-    (hostMatchesRule(hostname, 'youtube.com') &&
-      (parsed.pathname.startsWith('/s/player/') ||
-        parsed.pathname === '/watch' ||
-        parsed.pathname.startsWith('/youtubei/v1/player') ||
-        parsed.pathname.startsWith('/youtubei/v1/next')))
-  ) {
-    return { blocked: false, category: 'allow', reason: 'native-youtube-core-preserved' };
+  // Dedicated YouTube ad host & ad-break endpoints MUST run BEFORE core /youtubei/v1/player allowlist
+  if (hostname === 'ads.youtube.com' || hostname.endsWith('.ads.youtube.com')) {
+    return { blocked: true, category: 'ad', reason: 'youtube-ad-endpoint' };
   }
-
-  // YouTube dedicated ad endpoints (blocked cleanly without disturbing player pipeline)
   if (
     (hostMatchesRule(hostname, 'youtube.com') || hostMatchesRule(hostname, 'youtu.be')) &&
     YOUTUBE_AD_PATH_PATTERNS.some((pattern) => fullLower.includes(pattern))
   ) {
     return { blocked: true, category: 'ad', reason: 'youtube-ad-endpoint' };
+  }
+
+  // Critical guarantee 2: Never block Google Auth, timedtext captions, core YouTube player scripts, fonts, or SABR playback telemetry.
+  if (
+    hostMatchesRule(hostname, 'accounts.google.com') ||
+    hostMatchesRule(hostname, 'ytimg.com') ||
+    hostMatchesRule(hostname, 'ggpht.com') ||
+    hostMatchesRule(hostname, 'fonts.gstatic.com') ||
+    (hostMatchesRule(hostname, 'youtube.com') &&
+      (parsed.pathname.startsWith('/s/player/') ||
+        parsed.pathname === '/watch' ||
+        parsed.pathname === '/ptracking' ||
+        parsed.pathname.startsWith('/api/timedtext') ||
+        parsed.pathname.startsWith('/api/stats/atr') ||
+        parsed.pathname.startsWith('/api/stats/playback') ||
+        parsed.pathname.startsWith('/api/stats/watchtime') ||
+        parsed.pathname.startsWith('/youtubei/v1/player') ||
+        parsed.pathname.startsWith('/youtubei/v1/next')))
+  ) {
+    return { blocked: false, category: 'allow', reason: 'native-youtube-core-preserved' };
   }
 
   // EasyList ad domains

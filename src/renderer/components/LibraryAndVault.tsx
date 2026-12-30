@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import {
   Bookmark,
   Download,
@@ -125,7 +125,7 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-40 bg-[#030305]/96 backdrop-blur-2xl overflow-y-auto px-4 pt-4 pb-8"
+      className="fixed inset-0 z-40 bg-[#000000]/96 backdrop-blur-3xl overflow-y-auto no-scrollbar px-4 pt-4 pb-8"
       role="region"
       aria-label="Library Hub and Biometric Vault"
     >
@@ -275,7 +275,7 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
                 <div className="min-w-0">
                   <p className="text-[13px] font-medium text-white truncate">{dl.filename}</p>
                   <p className="text-[11px] text-[#8E8E93] tabular-nums">
-                    {(dl.sizeBytes / 1024).toFixed(0)} KB · {dl.state}
+                    {(dl.sizeBytes / 1024).toFixed(0)} KB Â· {dl.state}
                   </p>
                 </div>
                 <button
@@ -351,7 +351,7 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
                 <div className="flex items-center justify-between">
                   <span className="text-[12px] text-emerald-300 font-semibold flex items-center gap-1.5">
                     <Unlock className="w-4 h-4" />
-                    <span>Vault Unlocked · AES-256-GCM</span>
+                    <span>Vault Unlocked Â· AES-256-GCM</span>
                   </span>
                   <button
                     type="button"
@@ -396,7 +396,7 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
                     <div className="min-w-0 flex-1">
                       <p className="text-[13px] font-medium text-white truncate">{item.label}</p>
                       <p className="text-[11px] text-[#8E8E93] truncate">
-                        {decryptedMap[item.id] ? decryptedMap[item.id] : '••••••••••••••••••••'}
+                        {decryptedMap[item.id] ? decryptedMap[item.id] : 'â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢'}
                       </p>
                     </div>
                     <button

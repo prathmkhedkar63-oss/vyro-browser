@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   ArrowRight,
@@ -87,7 +87,7 @@ export const OmniboxOverlay: React.FC<OmniboxOverlayProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-40 bg-[#030305]/96 backdrop-blur-2xl px-4 pt-4 pb-6 flex flex-col gap-3"
+      className="fixed inset-0 z-40 bg-[#000000]/96 backdrop-blur-3xl px-4 pt-4 pb-6 flex flex-col gap-3"
       role="dialog"
       aria-label="Expanded Omnibox"
     >
@@ -140,7 +140,7 @@ export const OmniboxOverlay: React.FC<OmniboxOverlayProps> = ({
       </div>
 
       {/* Suggestions */}
-      <div className="flex-1 overflow-y-auto flex flex-col gap-1.5">
+      <div className="flex-1 overflow-y-auto no-scrollbar flex flex-col gap-1.5">
         {text.trim() && (
           <button
             type="button"
@@ -234,7 +234,7 @@ export const BrowserMenuSheet: React.FC<BrowserMenuProps> = ({
       aria-label="Browser Menu and Quick Utilities"
     >
       <div
-        className="w-full max-w-lg chrome-glass chrome-glass-prism rounded-[26px] p-4 max-h-[84vh] overflow-y-auto flex flex-col gap-4"
+        className="w-full max-w-lg chrome-glass chrome-glass-prism rounded-[26px] p-4 max-h-[84vh] overflow-y-auto no-scrollbar flex flex-col gap-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
@@ -319,7 +319,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({ open, settings, on
 
   return (
     <div
-      className="fixed inset-0 z-40 bg-[#030305]/96 backdrop-blur-2xl overflow-y-auto px-4 pt-4 pb-8"
+      className="fixed inset-0 z-40 bg-[#000000]/96 backdrop-blur-3xl overflow-y-auto no-scrollbar px-4 pt-4 pb-8"
       role="region"
       aria-label="Settings"
     >
@@ -382,7 +382,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({ open, settings, on
 
         {/* Appearance & Reduced Motion */}
         <div className="chrome-glass rounded-2xl p-4 flex flex-col gap-2.5">
-          <span className="text-[11px] uppercase tracking-wider text-[#8E8E93]">Appearance · Prismatic Chrome</span>
+          <span className="text-[11px] uppercase tracking-wider text-[#8E8E93]">Appearance Â· Apple iOS Liquid Glass</span>
           <div className="grid grid-cols-3 gap-2">
             {(['system', 'motion', 'reduce'] as const).map((opt) => (
               <button
@@ -404,7 +404,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({ open, settings, on
           <div className="flex items-center justify-between">
             <div>
               <span className="text-[13px] font-semibold text-white">In-App Updates</span>
-              <p className="text-[11px] text-[#8E8E93]">GitHub Releases API · Semantic Checksum</p>
+              <p className="text-[11px] text-[#8E8E93]">GitHub Releases API Â· Semantic Checksum</p>
             </div>
             <button
               type="button"
@@ -470,11 +470,11 @@ export const QrShareDialog: React.FC<{ url: string; open: boolean; onClose: () =
 export const OnboardingModal: React.FC<{ open: boolean; onComplete: () => void }> = ({ open, onComplete }) => {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 bg-[#030305] flex flex-col items-center justify-center p-6 text-center">
+    <div className="fixed inset-0 z-50 bg-[#000000] flex flex-col items-center justify-center p-6 text-center">
       <PlasmaOrb3D size={96} />
       <h1 className="font-display text-[26px] font-bold tracking-[0.22em] text-white mt-6">VYRO</h1>
       <p className="text-[14px] text-[#D4D4D8] max-w-xs mt-2">
-        Prismatic Chrome privacy engine. Ad-free native YouTube DJ, AES-256 Vault, and encrypted DoH browsing.
+        Apple iOS Liquid Glass privacy engine. Ad-free native YouTube Music Deck, AES-256 Vault, and encrypted DoH browsing.
       </p>
       <div className="w-24 h-[2px] pastel-rgb-bar rounded-full my-5" />
       <button

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import {
   Activity,
   Camera,
@@ -83,7 +83,7 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-40 bg-[#030305]/96 backdrop-blur-2xl overflow-y-auto px-4 pt-4 pb-8"
+      className="fixed inset-0 z-40 bg-[#000000]/96 backdrop-blur-3xl overflow-y-auto no-scrollbar px-4 pt-4 pb-8"
       role="region"
       aria-label="Privacy Center and Permissions"
     >
@@ -224,7 +224,7 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
                 <div className="bg-white/[0.04] rounded-xl p-2.5">
                   <span className="text-[#8E8E93] block text-[11px]">Auto-Skip Latency</span>
                   <span className="text-white font-semibold tabular-nums">
-                    {diagnostics?.lastSkipLatencyMs ?? 6} ms · 0 Popups
+                    {diagnostics?.lastSkipLatencyMs ?? 6} ms Â· 0 Popups
                   </span>
                 </div>
                 <div className="bg-white/[0.04] rounded-xl p-2.5">

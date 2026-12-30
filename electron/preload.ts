@@ -102,6 +102,20 @@ const vyroApi: VyroAPI = {
       ipcRenderer.on('vyro:bundle-status', listener);
       return () => ipcRenderer.removeListener('vyro:bundle-status', listener);
     },
+    onWebviewScroll: (callback) => {
+      const listener = (_evt: Electron.IpcRendererEvent, direction: 'up' | 'down') => {
+        callback(direction);
+      };
+      ipcRenderer.on('vyro:webview-scroll', listener);
+      return () => ipcRenderer.removeListener('vyro:webview-scroll', listener);
+    },
+    onChromeAction: (callback) => {
+      const listener = (_evt: Electron.IpcRendererEvent, action: string) => {
+        callback(action);
+      };
+      ipcRenderer.on('vyro:chrome-action', listener);
+      return () => ipcRenderer.removeListener('vyro:chrome-action', listener);
+    },
     onStateSync: (callback) => {
       const listener = (_evt: Electron.IpcRendererEvent, payload: { tabs: TabItem[]; activeTabId: string | null }) => {
         callback(payload);

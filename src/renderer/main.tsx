@@ -2,10 +2,12 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import '../global.d';
 import { initVyroBridge } from '../bridge/vyroBridge';
-import './styles/prismatic.css';
+import { applyVyroThemeTokens } from '../engine/vyroControlApi';
+import './styles/iosLiquidGlass.css';
 import { App } from './App';
 
 initVyroBridge();
+applyVyroThemeTokens();
 
 const rootEl = document.getElementById('root');
 if (rootEl) {

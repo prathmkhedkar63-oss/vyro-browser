@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+﻿import React, { useEffect, useRef, useState } from 'react';
 import { Captions, FolderOpen, Pause, PictureInPicture2, Play, RotateCcw, RotateCw, X } from 'lucide-react';
 
 interface FixedVideoPlayerProps {
@@ -13,7 +13,7 @@ export const FixedVideoPlayer: React.FC<FixedVideoPlayerProps> = ({ open, onClos
   const [srcUrl, setSrcUrl] = useState(
     'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
   );
-  const [title, setTitle] = useState('Stream Preview — Local & HTML5');
+  const [title, setTitle] = useState('Stream Preview â€” Local & HTML5');
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -69,7 +69,7 @@ export const FixedVideoPlayer: React.FC<FixedVideoPlayerProps> = ({ open, onClos
 
   return (
     <div
-      className="fixed inset-0 z-40 bg-[#030305] flex flex-col overflow-hidden"
+      className="fixed inset-0 z-40 bg-[#000000] flex flex-col overflow-hidden"
       role="region"
       aria-label="Fixed Video Player"
     >
@@ -99,13 +99,13 @@ export const FixedVideoPlayer: React.FC<FixedVideoPlayerProps> = ({ open, onClos
         />
         {subtitlesOn && (
           <div className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-md bg-black/75 text-[12px] text-white whitespace-nowrap pointer-events-none">
-            VYRO Hardware-Accelerated HTML5 Stream · Ad-Free
+            VYRO Hardware-Accelerated HTML5 Stream Â· Ad-Free
           </div>
         )}
       </div>
 
       {/* Scrollable Mobile Controls & Queue Below Fixed 16:9 Frame */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 flex flex-col gap-4">
+      <div className="flex-1 overflow-y-auto no-scrollbar px-4 py-4 flex flex-col gap-4">
         {resumedFrom > 0 && (
           <div className="chrome-glass rounded-xl px-3 py-2 text-[12px] text-cyan-200 flex items-center justify-between">
             <span>Resumed from {Math.floor(resumedFrom)}s</span>

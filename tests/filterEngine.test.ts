@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BUILTIN_YOUTUBE_RULES_TEXT,
   computeTabGradient,
   evaluateNetworkRequest,
   extractDomain,
+  isYouTubeSessionCookie,
   normalizeBrowserUrl,
 } from '../src/engine/filterEngine';
 
@@ -41,9 +43,43 @@ describe('URL & Filter Engine', () => {
       { shieldsEnabled: true, exceptions: [] },
     );
     expect(authLogin.blocked).toBe(false);
+
+    // SABR playback, captions & attestation telemetry MUST never be blocked (prevents fake buffering)
+    for (const allowedUrl of [
+      'https://m.youtube.com/ptracking?html5=1&video_id=abc',
+      'https://m.youtube.com/api/timedtext?v=abc&lang=en',
+      'https://m.youtube.com/api/stats/atr?ns=yt&el=detailpage',
+      'https://m.youtube.com/api/stats/playback?ns=yt',
+      'https://m.youtube.com/api/stats/watchtime?ns=yt',
+      'https://fonts.gstatic.com/s/roboto/v51/font.woff2',
+    ]) {
+      const decision = evaluateNetworkRequest(allowedUrl, 'xhr', 'https://m.youtube.com/watch?v=abc', {
+        shieldsEnabled: true,
+        exceptions: [],
+      });
+      expect(decision.blocked).toBe(false);
+    }
   });
 
-  it('blocks known ad & tracker endpoints including YouTube ad APIs', () => {
+  it('blocks known ad & tracker endpoints including YouTube ad APIs and ad_break', () => {
+    for (const adUrl of [
+      'https://www.youtube.com/api/stats/ads?v=123',
+      'https://ads.youtube.com/pagead/viewthroughconversion',
+      'https://m.youtube.com/youtubei/v1/player/ad_break?prettyPrint=false',
+      'https://s.youtube.com/api/stats/qoe?adformat=15_2_1',
+    ]) {
+      const res = evaluateNetworkRequest(adUrl, 'xhr', 'https://m.youtube.com/watch?v=123', {
+        shieldsEnabled: true,
+        exceptions: [],
+      });
+      expect(res.blocked).toBe(true);
+      expect(res.category).toBe('ad');
+    }
+    expect(BUILTIN_YOUTUBE_RULES_TEXT).toContain('||youtube.com/youtubei/v1/player/ad_break^');
+    expect(isYouTubeSessionCookie('.youtube.com')).toBe(true);
+    expect(isYouTubeSessionCookie('m.youtube.com')).toBe(true);
+    expect(isYouTubeSessionCookie('doubleclick.net')).toBe(false);
+
     const ytAd = evaluateNetworkRequest(
       'https://www.youtube.com/api/stats/ads?v=123',
       'xhr',

@@ -15,10 +15,11 @@ describe('VYRO App Integration, Bridge, Tabs, Back Handler & Layout', () => {
     initVyroBridge();
   });
 
-  it('renders Prismatic Chrome Home, Persistent YouTube block, and handles 3D Tabs + Undo', async () => {
+  it('renders iOS Liquid Glass Home with Apple Music YouTube player and songs, and handles 3D Tabs', async () => {
     render(<App />);
     expect(await screen.findByText('VYRO')).toBeInTheDocument();
-    expect(screen.getByLabelText('Persistent YouTube Player')).toBeInTheDocument();
+    expect(screen.getByLabelText('YouTube Home Music Player')).toBeInTheDocument();
+    expect(screen.getByText('Songs from YouTube')).toBeInTheDocument();
     expect(screen.getByLabelText('Pinned Sites')).toBeInTheDocument();
     expect(screen.getByLabelText('Browser Navigation Dock')).toBeInTheDocument();
 
@@ -70,5 +71,26 @@ describe('VYRO App Integration, Bridge, Tabs, Back Handler & Layout', () => {
     const remaining = await window.vyro.history.list();
     expect(remaining.some((h) => h.url.includes('youtube.com'))).toBe(true);
     expect(remaining.some((h) => h.url.includes('example.org'))).toBe(false);
+  });
+
+  it('hides upside header on active webpage and morphs downside bar to compact pill', async () => {
+    render(<App />);
+    await screen.findByText('VYRO');
+
+    // Navigate to active page via Omnibox
+    fireEvent.click(screen.getByText('Search privately or enter URL'));
+    const input = await screen.findByPlaceholderText('Search privately or enter URL...');
+    fireEvent.change(input, { target: { value: 'https://example.com' } });
+    fireEvent.click(screen.getByLabelText('Go'));
+
+    await waitFor(() => expect(screen.queryByText('VYRO')).not.toBeInTheDocument());
+    expect(screen.getByLabelText('Minimize bar to full-screen')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Minimize bar to full-screen'));
+    expect(screen.getByLabelText('Expand browser bar')).toBeInTheDocument();
+    expect(screen.getByLabelText('Open iPhone Music Player')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Expand browser bar'));
+    expect(screen.getByLabelText('Minimize bar to full-screen')).toBeInTheDocument();
   });
 });

@@ -1,6 +1,6 @@
 {
   "name": "vyro-browser",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "VYRO — Privacy-First Prismatic Chrome Desktop & Mobile Browser",
   "private": true,
   "main": "dist-electron/electron/main.js",
@@ -16,6 +16,10 @@
     "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
+    "vyro:status": "node scripts/vyro-ctl.mjs status",
+    "vyro:check": "node scripts/vyro-ctl.mjs check",
+    "vyro:theme:ios": "node scripts/vyro-ctl.mjs theme ios-liquid-glass",
+    "vyro:test:yt-frames": "node scripts/vyro-ctl.mjs test:yt-frames",
     "android:apk": "npm run build:mobile && cd android && .\\gradlew assembleDebug"
   },
   "dependencies": {

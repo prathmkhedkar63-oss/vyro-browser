@@ -314,6 +314,8 @@ export interface VyroAPI {
     setOverlaysOpen?: (open: boolean) => Promise<void>;
     setViewportInsets?: (insets: { top: number; bottom: number }) => Promise<void>;
     onBundleUpdated?: (callback: (payload: { stale: boolean }) => void) => () => void;
+    onWebviewScroll?: (callback: (direction: 'up' | 'down') => void) => () => void;
+    onChromeAction?: (callback: (action: string) => void) => () => void;
     onStateSync?: (callback: (payload: { tabs: TabItem[]; activeTabId: string | null }) => void) => () => void;
     onMediaSync?: (callback: (state: YouTubeMediaState) => void) => () => void;
   };

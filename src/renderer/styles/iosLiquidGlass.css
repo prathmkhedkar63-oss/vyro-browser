@@ -1,15 +1,21 @@
 @import "tailwindcss";
 
 :root {
-  --vyro-obsidian: #030305;
-  --vyro-card: rgba(18, 18, 22, 0.76);
-  --vyro-card-solid: #121216;
-  --vyro-surface-hi: #1a1a20;
-  --vyro-silver: #fafafa;
-  --vyro-chrome-muted: #8e8e93;
-  --vyro-chrome-border: rgba(255, 255, 255, 0.14);
+  --vyro-obsidian: #000000;
+  --vyro-card: rgba(28, 30, 38, 0.62);
+  --vyro-card-hi: rgba(40, 42, 52, 0.72);
+  --vyro-card-solid: #0c0d12;
+  --vyro-surface-hi: #1a1b24;
+  --vyro-silver: #f5f7fa;
+  --vyro-chrome-muted: rgba(235, 235, 245, 0.6);
+  --vyro-chrome-border: rgba(255, 255, 255, 0.16);
+  --vyro-specular: rgba(255, 255, 255, 0.34);
+  --vyro-blur: 32px;
+  --vyro-saturate: 180%;
+  --vyro-accent: #a5f3fc;
+  --vyro-accent-2: #ddd6fe;
   --vyro-prism-gradient: linear-gradient(90deg, #a5f3fc 0%, #ddd6fe 25%, #fbcfe8 50%, #bbf7d0 75%, #fde68a 100%);
-  --vyro-liquid-chrome: linear-gradient(145deg, #ffffff 0%, #d4d4d8 28%, #71717a 56%, #f4f4f5 84%, #a1a1aa 100%);
+  --vyro-liquid-chrome: linear-gradient(145deg, #ffffff 0%, #e4e4e7 32%, #a1a1aa 62%, #f4f4f5 100%);
 }
 
 * {
@@ -42,38 +48,44 @@ dialog::backdrop {
   backdrop-filter: blur(12px);
 }
 
-/* 70% Liquid Chrome + 30% Subtle Prism Surface */
-.chrome-glass {
-  position: relative;
-  background: var(--vyro-card);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    0 18px 42px -18px rgba(0, 0, 0, 0.85);
-}
+/* Apple iOS Liquid Glass Surface (in @layer components so Tailwind fixed/absolute utilities always win) */
+@layer components {
+  .chrome-glass {
+    background: var(--vyro-card);
+    backdrop-filter: blur(var(--vyro-blur)) saturate(var(--vyro-saturate));
+    -webkit-backdrop-filter: blur(var(--vyro-blur)) saturate(var(--vyro-saturate));
+    border: 1px solid var(--vyro-chrome-border);
+    box-shadow:
+      inset 0 1px 0 var(--vyro-specular),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+      0 16px 40px -14px rgba(0, 0, 0, 0.85);
+  }
 
-.chrome-glass-prism::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1px;
-  background: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.36) 0%,
-    rgba(165, 243, 252, 0.16) 26%,
-    rgba(221, 214, 254, 0.14) 52%,
-    rgba(251, 207, 232, 0.12) 76%,
-    rgba(255, 255, 255, 0.28) 100%
-  );
-  -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  pointer-events: none;
+  .chrome-glass-prism {
+    position: relative;
+  }
+
+  .chrome-glass-prism::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.36) 0%,
+      rgba(165, 243, 252, 0.16) 26%,
+      rgba(221, 214, 254, 0.14) 52%,
+      rgba(251, 207, 232, 0.12) 76%,
+      rgba(255, 255, 255, 0.28) 100%
+    );
+    -webkit-mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+  }
 }
 
 .chrome-pill-button {

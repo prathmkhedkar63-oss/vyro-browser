@@ -23,6 +23,7 @@ import {
   evaluateNetworkRequest,
   extractDomain,
   getDefaultFilterLists,
+  isYouTubeSessionCookie,
   normalizeBrowserUrl,
 } from '../src/engine/filterEngine';
 import { buildYouTubeShieldScript, createInitialYouTubeMediaState, mergeRelatedTracks } from '../src/engine/youtubeShield';
@@ -57,9 +58,15 @@ let overlaysOpen = false;
 const tabViews = new Map<string, WebContentsView>();
 const siteBlockedMap = new Map<string, number>();
 
-// Critical YouTube reliability rule: unlock autoplay before app ready
+// Critical YouTube reliability rules: unlock autoplay, disable UDP QUIC packet-loss stalls, enable HW decode
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
-app.commandLine.appendSwitch('disable-features', 'PreloadMediaEngagementData');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-features', 'PreloadMediaEngagementData,CalculateNativeWinOcclusion');
+app.commandLine.appendSwitch('disable-gpu-shader-disk-cache');
+app.commandLine.appendSwitch('disable-quic');
+app.commandLine.appendSwitch('ignore-gpu-blocklist');
+app.commandLine.appendSwitch('enable-gpu-rasterization');
 
 function createTabRecord(url = 'vyro://home', isPrivate = false): TabItem {
   const id = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -78,7 +85,7 @@ function createTabRecord(url = 'vyro://home', isPrivate = false): TabItem {
     blockedCount: 0,
     lastActiveAt: Date.now(),
     gradient: computeTabGradient(normalized),
-    previewSummary: normalized === 'vyro://home' ? 'Prismatic Chrome Workspace' : 'Protected VYRO Session',
+    previewSummary: normalized === 'vyro://home' ? 'iOS Liquid Glass Workspace' : 'Protected VYRO Session',
   };
 }
 
@@ -89,47 +96,63 @@ function getPartition(isPrivate: boolean): string {
 function layoutActiveViews(): void {
   if (!mainWindow) return;
   const [width, height] = mainWindow.getContentSize();
-  for (const view of tabViews.values()) {
-    view.setVisible(false);
-  }
-  if (overlaysOpen) return;
-
   const activeTab = tabs.find((t) => t.id === activeTabId);
-  if (!activeTab || activeTab.url.startsWith('vyro://')) return;
+  const keepVisible = new Set<WebContentsView>();
 
-  if (splitTabIds && !isMobilePreview) {
-    const [leftId, rightId] = splitTabIds;
-    const leftView = tabViews.get(leftId);
-    const rightView = tabViews.get(rightId);
-    const half = Math.floor(width / 2);
-    const top = Math.max(56, Math.round(measuredTopInset));
+  if (!overlaysOpen && activeTab && !activeTab.url.startsWith('vyro://')) {
+    const top = Math.max(0, Math.round(measuredTopInset));
     const bottom = Math.max(0, Math.round(measuredBottomInset));
     const availH = Math.max(160, height - top - bottom);
-    if (leftView && rightView) {
-      leftView.setBounds({ x: 0, y: top, width: half - 1, height: availH });
-      leftView.setVisible(true);
-      rightView.setBounds({ x: half + 1, y: top, width: width - half - 1, height: availH });
-      rightView.setVisible(true);
-      return;
+
+    if (splitTabIds && !isMobilePreview) {
+      const [leftId, rightId] = splitTabIds;
+      const leftView = tabViews.get(leftId);
+      const rightView = tabViews.get(rightId);
+      const half = Math.floor(width / 2);
+      if (leftView && rightView) {
+        leftView.setBounds({ x: 0, y: top, width: half - 1, height: availH });
+        leftView.setVisible(true);
+        rightView.setBounds({ x: half + 1, y: top, width: width - half - 1, height: availH });
+        rightView.setVisible(true);
+        keepVisible.add(leftView);
+        keepVisible.add(rightView);
+      }
+    }
+
+    if (keepVisible.size === 0) {
+      const activeView = tabViews.get(activeTab.id);
+      if (activeView) {
+        const nextBounds = { x: 0, y: top, width, height: availH };
+        const prev = activeView.getBounds();
+        if (prev.x !== nextBounds.x || prev.y !== nextBounds.y || prev.width !== nextBounds.width || prev.height !== nextBounds.height) {
+          activeView.setBounds(nextBounds);
+        }
+        activeView.setVisible(true);
+        keepVisible.add(activeView);
+      }
     }
   }
 
-  const activeView = tabViews.get(activeTab.id);
-  if (!activeView) return;
-  const top = Math.max(56, Math.round(measuredTopInset));
-  const bottom = Math.max(0, Math.round(measuredBottomInset));
-  activeView.setBounds({
-    x: 0,
-    y: top,
-    width,
-    height: Math.max(160, height - top - bottom),
-  });
-  activeView.setVisible(true);
+  for (const view of tabViews.values()) {
+    if (!keepVisible.has(view)) {
+      view.setVisible(false);
+    }
+  }
 }
 
 function broadcastState(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.webContents.send('vyro:state-sync', { tabs, activeTabId });
+  const activeTab = tabs.find((t) => t.id === activeTabId);
+  if (activeTab) {
+    const view = tabViews.get(activeTab.id);
+    view?.webContents.send('vyro:dock-sync', {
+      domain: extractDomain(activeTab.url),
+      tabCount: tabs.length,
+      blocked: store.data.privacy.totalBlocked,
+      compact: measuredBottomInset === 0 && !activeTab.url.startsWith('vyro://'),
+    });
+  }
 }
 
 function broadcastMedia(): void {
@@ -147,9 +170,12 @@ function ensureTabWebView(tab: TabItem): WebContentsView {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      backgroundThrottling: false,
       preload: path.join(__dirname, 'webviewPreload.js'),
     },
   });
+  view.webContents.setBackgroundThrottling(false);
+  view.webContents.setFrameRate(60);
 
   if (!tab.isDesktopMode) {
     view.webContents.setUserAgent(
@@ -163,6 +189,18 @@ function ensureTabWebView(tab: TabItem): WebContentsView {
   view.setVisible(false);
 
   const wc = view.webContents;
+  wc.on('dom-ready', () => {
+    const url = wc.getURL();
+    wc.send('vyro:dock-sync', {
+      domain: extractDomain(url),
+      tabCount: tabs.length,
+      blocked: store.data.privacy.totalBlocked,
+      compact: measuredBottomInset === 0 && !url.startsWith('vyro://'),
+    });
+    if (url.includes('youtube.com')) {
+      wc.executeJavaScript(buildYouTubeShieldScript()).catch(() => {});
+    }
+  });
   wc.on('did-start-loading', () => {
     tab.isLoading = true;
     tab.loadProgress = 0.25;
@@ -215,26 +253,30 @@ function ensureTabWebView(tab: TabItem): WebContentsView {
     broadcastState();
   });
 
-  wc.on('media-started-playing', async () => {
+  wc.on('media-started-playing', () => {
     mediaState.active = true;
     mediaState.isPlaying = true;
-    if (tab.url.includes('youtube.com')) {
-      try {
-        const snapshot = (await wc.executeJavaScript(
-          'window.__vyroCollectMediaState ? window.__vyroCollectMediaState() : null',
-        )) as Partial<YouTubeMediaState> | null;
-        if (snapshot) {
-          mediaState = {
-            ...mediaState,
-            ...snapshot,
-            queue: mergeRelatedTracks(mediaState.queue, snapshot.queue ?? []),
-          };
-        }
-      } catch {
-        // Ignore transient script context race
-      }
-    }
     broadcastMedia();
+    if (tab.url.includes('youtube.com')) {
+      setTimeout(async () => {
+        try {
+          if (wc.isDestroyed()) return;
+          const snapshot = (await wc.executeJavaScript(
+            'window.__vyroCollectMediaState ? window.__vyroCollectMediaState() : null',
+          )) as Partial<YouTubeMediaState> | null;
+          if (snapshot) {
+            mediaState = {
+              ...mediaState,
+              ...snapshot,
+              queue: mergeRelatedTracks(mediaState.queue, snapshot.queue ?? []),
+            };
+            broadcastMedia();
+          }
+        } catch {
+          // Ignore transient script context race
+        }
+      }, 450);
+    }
   });
 
   wc.on('media-paused', () => {
@@ -304,20 +346,21 @@ function attachNetworkFilter(partitionName: string): void {
 }
 
 function applyDohConfig(provider: string): void {
-  const serverMap: Record<string, string> = {
-    cloudflare: 'https://cloudflare-dns.com/dns-query',
-    quad9: 'https://dns.quad9.net/dns-query',
-    adguard: 'https://dns.adguard-dns.com/dns-query',
+  const serverMap: Record<string, string[]> = {
+    cloudflare: ['https://cloudflare-dns.com/dns-query', 'https://dns.google/dns-query'],
+    quad9: ['https://dns.quad9.net/dns-query', 'https://dns.google/dns-query'],
+    adguard: ['https://dns.adguard-dns.com/dns-query', 'https://dns.google/dns-query'],
   };
   const servers = serverMap[provider];
   if (servers) {
+    // Keep OS resolver enabled (enableBuiltInResolver: false) so googlevideo.com keeps local ISP CDN edges
     app.configureHostResolver({
-      enableBuiltInResolver: true,
+      enableBuiltInResolver: false,
       secureDnsMode: 'automatic',
-      secureDnsServers: [servers],
+      secureDnsServers: servers,
     });
   } else {
-    app.configureHostResolver({ secureDnsMode: 'off' });
+    app.configureHostResolver({ enableBuiltInResolver: false, secureDnsMode: 'off' });
   }
 }
 
@@ -626,6 +669,19 @@ function registerIpcHandlers(): void {
     return { ok: true };
   });
 
+  ipcMain.on('vyro:get-shield-script', (event) => {
+    event.returnValue = buildYouTubeShieldScript();
+  });
+  ipcMain.on('vyro:webview-scroll', (_event, direction: 'up' | 'down') => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('vyro:webview-scroll', direction);
+    }
+  });
+  ipcMain.on('vyro:chrome-action', (_event, action: string) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('vyro:chrome-action', action);
+    }
+  });
   // UI overlay & viewport inset sync from React DOM
   ipcMain.handle('vyro:ui:setOverlaysOpen', (event, open: boolean) => {
     assertTrustedIpc(event);
@@ -636,6 +692,15 @@ function registerIpcHandlers(): void {
     assertTrustedIpc(event);
     if (Number.isFinite(insets?.top)) measuredTopInset = insets.top;
     if (Number.isFinite(insets?.bottom)) measuredBottomInset = insets.bottom;
+    const activeTab = tabs.find((t) => t.id === activeTabId);
+    if (activeTab) {
+      const view = tabViews.get(activeTab.id);
+      view?.webContents.send('vyro:dock-sync', {
+        domain: extractDomain(activeTab.url),
+        tabCount: tabs.length,
+        compact: measuredBottomInset === 0 && !activeTab.url.startsWith('vyro://'),
+      });
+    }
     layoutActiveViews();
   });
 
@@ -710,6 +775,18 @@ function registerIpcHandlers(): void {
       await session.fromPartition('persist:vyro').clearStorageData();
       store.data.history = [];
     } else {
+      const ses = session.fromPartition('persist:vyro');
+      const allCookies = await ses.cookies.get({});
+      await Promise.all(
+        allCookies
+          .filter((c) => !isYouTubeSessionCookie(c.domain))
+          .map((c) => {
+            const scheme = c.secure ? 'https' : 'http';
+            const host = (c.domain || '').replace(/^\./, '');
+            const cookieUrl = `${scheme}://${host}${c.path || '/'}`;
+            return ses.cookies.remove(cookieUrl, c.name).catch(() => {});
+          }),
+      );
       store.data.history = store.data.history.filter(
         (item) => item.url.includes('youtube.com') || item.url.includes('youtu.be'),
       );
@@ -903,6 +980,7 @@ function registerIpcHandlers(): void {
 }
 
 function createWindow(): void {
+  const iconPath = path.join(__dirname, '..', '..', 'build', 'icon.png');
   mainWindow = new BrowserWindow({
     width: isMobilePreview ? 412 : 1240,
     height: isMobilePreview ? 780 : 780,
@@ -912,6 +990,7 @@ function createWindow(): void {
     frame: !isMobilePreview,
     resizable: !isMobilePreview,
     backgroundColor: '#030305',
+    icon: fs.existsSync(iconPath) ? iconPath : undefined,
     title: isMobilePreview ? 'VYRO Mobile Preview' : 'VYRO Browser',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -998,17 +1077,19 @@ async function runMobileTwoVideoSmokeTest(win: BrowserWindow, consoleErrors: str
       await view.webContents.loadURL(videoUrl);
       await view.webContents.executeJavaScript(buildYouTubeShieldScript());
 
-      // Wait up to 8s for video metadata/playback readiness, starting playback only if paused
-      for (let w = 0; w < 16; w += 1) {
+      // Wait up to 10s for video readiness; use idempotent player.playVideo() instead of toggling controls prematurely
+      for (let w = 0; w < 20; w += 1) {
         const ready = (await view.webContents.executeJavaScript(`(() => {
           const v = document.querySelector('video.html5-main-video') || document.querySelector('video');
+          const mp = document.getElementById('movie_player');
           if (!v) return false;
-          if (v.paused) {
-            const btn = document.querySelector('.ytp-large-play-button, button[aria-label="Play"]');
-            if (btn instanceof HTMLElement) btn.click();
+          if (v.paused && ${w} >= 2) {
+            try {
+              if (mp && typeof mp.playVideo === 'function') mp.playVideo();
+            } catch {}
             v.play().catch(() => {});
           }
-          return v.readyState >= 2 && !v.paused;
+          return v.readyState >= 2 && !v.paused && v.currentTime >= 0.25;
         })()`)) as boolean;
         if (ready) break;
         await sleep(500);
@@ -1059,27 +1140,44 @@ async function runMobileTwoVideoSmokeTest(win: BrowserWindow, consoleErrors: str
       });
     }
 
+    // Verify compact floating pill button + side iPhone Music button morph cleanly after videos finish
+    const compactToggleRes = (await win.webContents.executeJavaScript(`(async () => {
+      const btn = document.querySelector('[aria-label="Minimize bar to full-screen"]');
+      if (btn instanceof HTMLElement) btn.click();
+      await new Promise((r) => setTimeout(r, 320));
+      const pill = document.querySelector('footer > div > div');
+      return {
+        compactVisible: Boolean(document.querySelector('[aria-label="Expand browser bar"]')),
+        musicBtnVisible: Boolean(document.querySelector('[aria-label="Open iPhone Music Player"]')),
+        pillWidth: Math.round(pill?.getBoundingClientRect().width ?? 0),
+      };
+    })()`)) as { compactVisible: boolean; musicBtnVisible: boolean; pillWidth: number };
+
     const finalChrome = (await win.webContents.executeJavaScript(`(() => {
       const dock = document.querySelector('footer');
-      const urlBar = document.querySelector('[aria-label="Active Page Bar"]');
+      const inspector = document.querySelector('[data-vyro-inspector]');
       return {
         dockRect: dock ? dock.getBoundingClientRect().toJSON() : null,
-        urlBarRect: urlBar ? urlBar.getBoundingClientRect().toJSON() : null,
+        topBottom: inspector ? inspector.getBoundingClientRect().bottom : 0,
+        windowHeight: window.innerHeight,
       };
-    })()`)) as { dockRect: { top: number } | null; urlBarRect: { bottom: number } | null };
+    })()`)) as { dockRect: { top: number } | null; topBottom: number; windowHeight: number };
 
     const viewBounds = view.getBounds();
-    const payload = { chromeCheck, finalChrome, viewBounds, results, consoleErrorCount: consoleErrors.length };
+    const payload = { chromeCheck, compactToggleRes, finalChrome, viewBounds, results, consoleErrorCount: consoleErrors.length };
     fs.writeFileSync(path.join(os.tmpdir(), 'vyro-mobile-2yt-result.json'), JSON.stringify(payload, null, 2), 'utf8');
     console.log('MOBILE_2YT_RESULT:', JSON.stringify(payload));
 
     const allOk =
       chromeCheck.hasInspectorBar &&
-      finalChrome.urlBarRect &&
+      compactToggleRes.compactVisible &&
+      compactToggleRes.musicBtnVisible &&
+      compactToggleRes.pillWidth > 80 &&
+      compactToggleRes.pillWidth <= 260 &&
       finalChrome.dockRect &&
-      viewBounds.y >= Math.floor(finalChrome.urlBarRect.bottom) - 1 &&
+      viewBounds.y >= Math.floor(finalChrome.topBottom) - 1 &&
       viewBounds.y + viewBounds.height <= Math.ceil(finalChrome.dockRect.top) + 1 &&
-      results.every((r) => r.progressed >= 6 && !r.adShowing && !r.popupVisible) &&
+      results.every((r) => r.progressed >= 6 && !r.paused && !r.adShowing && !r.popupVisible) &&
       consoleErrors.length === 0;
 
     if (!allOk) throw new Error(`Mobile 2-YT check failed: ${JSON.stringify(payload)}`);
@@ -1197,7 +1295,23 @@ async function runProductionSmokeTest(win: BrowserWindow, consoleErrors: string[
   }
 }
 
+const gotSingleInstanceLock = process.env.VYRO_SMOKE_TEST === '1' || process.env.VYRO_SMOKE_MOBILE_2YT === '1'
+  ? true
+  : app.requestSingleInstanceLock();
+
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+}
+
 app.whenReady().then(() => {
+  if (!gotSingleInstanceLock) return;
   store = new VyroDiskStore(app.getPath('userData'));
   applyDohConfig(store.data.settings.doHProvider);
   attachNetworkFilter('persist:vyro');

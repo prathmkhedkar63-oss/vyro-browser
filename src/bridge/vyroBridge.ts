@@ -69,7 +69,7 @@ function defaultLocalState(): LocalState {
     blockedCount: 0,
     lastActiveAt: Date.now(),
     gradient: computeTabGradient('vyro://home'),
-    previewSummary: 'Prismatic Chrome Workspace',
+    previewSummary: 'iOS Liquid Glass Workspace',
   };
   return {
     tabs: [initialTab],
@@ -206,7 +206,7 @@ export function createBrowserFallbackBridge(): VyroAPI {
           blockedCount: 0,
           lastActiveAt: Date.now(),
           gradient: computeTabGradient(url),
-          previewSummary: url === 'vyro://home' ? 'Prismatic Chrome Workspace' : extractDomain(url),
+          previewSummary: url === 'vyro://home' ? 'iOS Liquid Glass Workspace' : extractDomain(url),
         };
         state.tabs = [...state.tabs, tab];
         if (options?.activate !== false) state.activeTabId = tab.id;
