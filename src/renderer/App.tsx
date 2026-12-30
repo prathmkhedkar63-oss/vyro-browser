@@ -714,9 +714,9 @@ export const App: React.FC = () => {
             </section>
           </div>
         ) : (
-          /* Full-Screen Active Browsing (WebContentsView occupies full screen above bottom bar) */
+          /* Full-Screen Active Browsing (native WebContentsView on Electron / native Android WebView via VyroWebViewPlugin) */
           <div className="h-full flex flex-col">
-            {!isElectron && (
+            {!isElectron && window.vyro?.system.getPlatform() !== 'android' && (
               <div className="flex-1 overflow-hidden flex flex-col">
                 <iframe
                   title={activeTab.title}

@@ -17,7 +17,7 @@ import type {
   YouTubeMediaState,
 } from '../shared/types';
 import { computeTabGradient, extractDomain, getDefaultFilterLists, normalizeBrowserUrl } from '../engine/filterEngine';
-import { createInitialYouTubeMediaState } from '../engine/youtubeShield';
+import { buildYouTubeShieldScript, createInitialYouTubeMediaState } from '../engine/youtubeShield';
 import { checkGitHubLatestRelease } from '../engine/updater';
 import { hashPasscode } from '../engine/vaultCrypto';
 
@@ -29,12 +29,44 @@ interface NativeVyroAudioPlugin {
   addListener?: (eventName: string, listenerFunc: (event: { action: string; source: string }) => void) => Promise<{ remove: () => void }>;
 }
 
+interface NativeVyroWebViewPlugin {
+  setShieldScript: (opts: { script: string }) => Promise<void>;
+  setShieldsEnabled: (opts: { enabled: boolean }) => Promise<void>;
+  navigate: (opts: { tabId: string; url: string; isPrivate?: boolean; isDesktopMode?: boolean }) => Promise<void>;
+  switchTab: (opts: { tabId: string }) => Promise<void>;
+  closeTab: (opts: { tabId: string }) => Promise<void>;
+  reload: (opts: { tabId?: string }) => Promise<void>;
+  stop: (opts: { tabId?: string }) => Promise<void>;
+  goBack: () => Promise<{ handled: boolean }>;
+  goForward: () => Promise<{ handled: boolean }>;
+  setDesktopMode: (opts: { tabId: string; enabled: boolean }) => Promise<void>;
+  setOverlaysOpen: (opts: { open: boolean }) => Promise<void>;
+  setViewportInsets: (opts: { top: number; bottom: number }) => Promise<void>;
+  execMedia: (opts: { tabId?: string; commandJson: string }) => Promise<void>;
+  addListener?: (
+    eventName: string,
+    listenerFunc: (event: {
+      tabId: string;
+      url?: string;
+      title?: string;
+      isLoading?: boolean;
+      loadProgress?: number;
+      canGoBack?: boolean;
+      canGoForward?: boolean;
+    }) => void,
+  ) => Promise<{ remove: () => void }>;
+}
+
 const VyroAudioNative = Capacitor.isNativePlatform()
   ? registerPlugin<NativeVyroAudioPlugin>('VyroAudio')
   : null;
 
+const VyroWebViewNative = Capacitor.isNativePlatform()
+  ? registerPlugin<NativeVyroWebViewPlugin>('VyroWebView')
+  : null;
+
 const STORAGE_KEY = 'vyro_browser_local_state_v1';
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.2.0';
 
 interface LocalState {
   tabs: TabItem[];
@@ -186,6 +218,22 @@ export function createBrowserFallbackBridge(): VyroAPI {
     }).catch(() => {});
   };
 
+  if (VyroWebViewNative) {
+    VyroWebViewNative.setShieldScript({ script: buildYouTubeShieldScript() }).catch(() => {});
+    VyroWebViewNative.setShieldsEnabled({ enabled: state.privacy.globalShieldsEnabled }).catch(() => {});
+    VyroWebViewNative.addListener?.('vyroWebTabEvent', (evt) => {
+      const tab = state.tabs.find((t) => t.id === evt.tabId);
+      if (!tab) return;
+      if (evt.url) tab.url = evt.url;
+      if (evt.title) tab.title = evt.title;
+      if (typeof evt.isLoading === 'boolean') tab.isLoading = evt.isLoading;
+      if (typeof evt.loadProgress === 'number') tab.loadProgress = evt.loadProgress;
+      if (typeof evt.canGoBack === 'boolean') tab.canGoBack = evt.canGoBack;
+      if (typeof evt.canGoForward === 'boolean') tab.canGoForward = evt.canGoForward;
+      emitState();
+    }).catch(() => {});
+  }
+
   return {
     tabs: {
       list: async () => [...state.tabs],
@@ -210,6 +258,16 @@ export function createBrowserFallbackBridge(): VyroAPI {
         };
         state.tabs = [...state.tabs, tab];
         if (options?.activate !== false) state.activeTabId = tab.id;
+        if (!url.startsWith('vyro://')) {
+          VyroWebViewNative?.navigate({
+            tabId: tab.id,
+            url,
+            isPrivate: tab.isPrivate,
+            isDesktopMode: tab.isDesktopMode,
+          }).catch(() => {});
+        } else if (options?.activate !== false) {
+          VyroWebViewNative?.switchTab({ tabId: '' }).catch(() => {});
+        }
         emitState();
         return tab;
       },
@@ -244,6 +302,9 @@ export function createBrowserFallbackBridge(): VyroAPI {
             state.activeTabId = copy[Math.max(0, idx - 1)].id;
           }
         }
+        VyroWebViewNative?.closeTab({ tabId }).catch(() => {});
+        const nextActive = state.tabs.find((t) => t.id === state.activeTabId);
+        VyroWebViewNative?.switchTab({ tabId: nextActive && !nextActive.url.startsWith('vyro://') ? nextActive.id : '' }).catch(() => {});
         emitState();
         return { closed, activeId: state.activeTabId };
       },
@@ -252,6 +313,7 @@ export function createBrowserFallbackBridge(): VyroAPI {
         if (target) {
           state.activeTabId = target.id;
           target.lastActiveAt = Date.now();
+          VyroWebViewNative?.switchTab({ tabId: target.url.startsWith('vyro://') ? '' : target.id }).catch(() => {});
           emitState();
         }
         return target;
@@ -262,23 +324,46 @@ export function createBrowserFallbackBridge(): VyroAPI {
         state.closedTabs = rest;
         state.tabs = [...state.tabs, entry.tab];
         state.activeTabId = entry.tab.id;
+        if (!entry.tab.url.startsWith('vyro://')) {
+          VyroWebViewNative?.navigate({
+            tabId: entry.tab.id,
+            url: entry.tab.url,
+            isPrivate: entry.tab.isPrivate,
+            isDesktopMode: entry.tab.isDesktopMode,
+          }).catch(() => {});
+        }
         emitState();
         return entry.tab;
       },
-      reload: async () => {},
-      stop: async () => {},
+      reload: async (tabId) => {
+        VyroWebViewNative?.reload({ tabId: tabId ?? state.activeTabId ?? undefined }).catch(() => {});
+      },
+      stop: async (tabId) => {
+        VyroWebViewNative?.stop({ tabId: tabId ?? state.activeTabId ?? undefined }).catch(() => {});
+      },
       goBack: async () => {
+        if (VyroWebViewNative) {
+          const res = await VyroWebViewNative.goBack().catch(() => ({ handled: false }));
+          if (res.handled) return true;
+        }
         const target = state.tabs.find((t) => t.id === state.activeTabId);
         if (target && target.url !== 'vyro://home') {
           target.url = 'vyro://home';
           target.title = 'VYRO Home';
           target.canGoBack = false;
+          VyroWebViewNative?.switchTab({ tabId: '' }).catch(() => {});
           emitState();
           return true;
         }
         return false;
       },
-      goForward: async () => false,
+      goForward: async () => {
+        if (VyroWebViewNative) {
+          const res = await VyroWebViewNative.goForward().catch(() => ({ handled: false }));
+          return res.handled;
+        }
+        return false;
+      },
       navigate: async (urlOrQuery, tabId) => {
         const target = state.tabs.find((t) => t.id === (tabId ?? state.activeTabId)) ?? null;
         if (!target) return null;
@@ -287,13 +372,20 @@ export function createBrowserFallbackBridge(): VyroAPI {
         target.title = normalized === 'vyro://home' ? 'VYRO Home' : extractDomain(normalized);
         target.gradient = computeTabGradient(normalized);
         target.canGoBack = normalized !== 'vyro://home';
-        target.loadProgress = 1;
+        target.loadProgress = normalized === 'vyro://home' ? 0 : 0.25;
+        target.isLoading = normalized !== 'vyro://home';
         if (!target.isPrivate && normalized.startsWith('http')) {
           state.history = [
             { id: `h-${Date.now()}`, title: target.title, url: normalized, visitedAt: Date.now() },
             ...state.history,
           ].slice(0, 300);
         }
+        VyroWebViewNative?.navigate({
+          tabId: target.id,
+          url: normalized,
+          isPrivate: target.isPrivate,
+          isDesktopMode: target.isDesktopMode,
+        }).catch(() => {});
         emitState();
         return target;
       },
@@ -301,6 +393,7 @@ export function createBrowserFallbackBridge(): VyroAPI {
         const target = state.tabs.find((t) => t.id === tabId) ?? null;
         if (target) {
           target.isDesktopMode = enabled;
+          VyroWebViewNative?.setDesktopMode({ tabId, enabled }).catch(() => {});
           emitState();
         }
         return target;
@@ -337,6 +430,7 @@ export function createBrowserFallbackBridge(): VyroAPI {
           state.media.isPlaying = true;
           state.media.currentTime = 0;
         }
+        VyroWebViewNative?.execMedia({ tabId: state.activeTabId ?? undefined, commandJson: JSON.stringify(command) }).catch(() => {});
         emitMedia();
         return state.media;
       },
@@ -364,6 +458,7 @@ export function createBrowserFallbackBridge(): VyroAPI {
       },
       toggleGlobalShields: async (enabled) => {
         state.privacy.globalShieldsEnabled = enabled;
+        VyroWebViewNative?.setShieldsEnabled({ enabled }).catch(() => {});
         persist();
         return enabled;
       },
@@ -562,6 +657,12 @@ export function createBrowserFallbackBridge(): VyroAPI {
       isMobilePreview: () => false,
       refreshMobileBundle: async () => {
         window.location.reload();
+      },
+      setOverlaysOpen: async (open) => {
+        await VyroWebViewNative?.setOverlaysOpen({ open }).catch(() => {});
+      },
+      setViewportInsets: async (insets) => {
+        await VyroWebViewNative?.setViewportInsets(insets).catch(() => {});
       },
       onStateSync: (cb) => {
         stateListeners.add(cb);

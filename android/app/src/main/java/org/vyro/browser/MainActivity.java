@@ -15,7 +15,16 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(VyroAudioPlugin.class);
+        registerPlugin(VyroWebViewPlugin.class);
         super.onCreate(savedInstanceState);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (VyroWebViewPlugin.handleBackPress()) {
+            return;
+        }
+        super.onBackPressed();
     }
 
     @Override
