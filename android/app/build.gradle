@@ -16,17 +16,22 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
-    signingConfigs {
-        release {
-            storeFile file(System.getenv("VYRO_KEYSTORE_PATH"))
-            storePassword System.getenv("VYRO_KEYSTORE_PASSWORD")
-            keyAlias System.getenv("VYRO_KEY_ALIAS")
-            keyPassword System.getenv("VYRO_KEY_PASSWORD")
+    def ksPath = System.getenv("VYRO_KEYSTORE_PATH")
+    if (ksPath != null && !ksPath.isEmpty()) {
+        signingConfigs {
+            release {
+                storeFile file(ksPath)
+                storePassword System.getenv("VYRO_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("VYRO_KEY_ALIAS")
+                keyPassword System.getenv("VYRO_KEY_PASSWORD")
+            }
         }
     }
     buildTypes {
         release {
-            signingConfig signingConfigs.release
+            if (ksPath != null && !ksPath.isEmpty()) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
@@ -61,6 +66,3 @@ try {
 } catch(Exception e) {
     logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
 }
-
-
-
