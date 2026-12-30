@@ -997,19 +997,22 @@ async function runMobileTwoVideoSmokeTest(win: BrowserWindow, consoleErrors: str
       await sleep(150);
       await view.webContents.loadURL(videoUrl);
       await view.webContents.executeJavaScript(buildYouTubeShieldScript());
-      await sleep(2500);
 
-      // Simulate user tap to play once page is opened
-      await view.webContents.sendInputEvent({ type: 'mouseDown', x: 200, y: 120, button: 'left', clickCount: 1 });
-      await view.webContents.sendInputEvent({ type: 'mouseUp', x: 200, y: 120, button: 'left', clickCount: 1 });
-      await sleep(1200);
-      await view.webContents.executeJavaScript(`(() => {
-        const btn = document.querySelector('.ytp-large-play-button, button[aria-label="Play"]');
-        if (btn instanceof HTMLElement) btn.click();
-        const v = document.querySelector('video.html5-main-video') || document.querySelector('video');
-        if (v && v.paused) v.play().catch(() => {});
-      })()`);
-      await sleep(800);
+      // Wait up to 8s for video metadata/playback readiness, starting playback only if paused
+      for (let w = 0; w < 16; w += 1) {
+        const ready = (await view.webContents.executeJavaScript(`(() => {
+          const v = document.querySelector('video.html5-main-video') || document.querySelector('video');
+          if (!v) return false;
+          if (v.paused) {
+            const btn = document.querySelector('.ytp-large-play-button, button[aria-label="Play"]');
+            if (btn instanceof HTMLElement) btn.click();
+            v.play().catch(() => {});
+          }
+          return v.readyState >= 2 && !v.paused;
+        })()`)) as boolean;
+        if (ready) break;
+        await sleep(500);
+      }
 
       const t0 = (await view.webContents.executeJavaScript(`(() => {
         const v = document.querySelector('video.html5-main-video') || document.querySelector('video');
