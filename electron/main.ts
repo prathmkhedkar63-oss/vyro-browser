@@ -27,6 +27,7 @@ import {
   normalizeBrowserUrl,
 } from '../src/engine/filterEngine';
 import { buildYouTubeShieldScript, createInitialYouTubeMediaState, mergeRelatedTracks } from '../src/engine/youtubeShield';
+import { buildStreamAdShieldScript } from '../src/engine/streamAdShield';
 import { checkGitHubLatestRelease } from '../src/engine/updater';
 import { hashPasscode } from '../src/engine/vaultCrypto';
 import { VyroDiskStore } from './store';
@@ -669,6 +670,9 @@ function registerIpcHandlers(): void {
     return { ok: true };
   });
 
+  ipcMain.on('vyro:get-stream-shield', (event) => {
+    event.returnValue = store.data.privacy.globalShieldsEnabled ? buildStreamAdShieldScript() : '';
+  });
   ipcMain.on('vyro:get-shield-script', (event) => {
     event.returnValue = buildYouTubeShieldScript();
   });

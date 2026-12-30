@@ -82,6 +82,8 @@ public class VyroWebViewPlugin extends Plugin {
 
     private String activeTabId;
     private String shieldScript = "";
+    private String streamScript = "";
+    private final Set<String> streamIds = new HashSet<>();
     private boolean overlaysOpen = false;
     private int topInsetPx = 0;
     private int bottomInsetPx = 0;
@@ -123,6 +125,7 @@ public class VyroWebViewPlugin extends Plugin {
             tabWebViews.clear();
             privateTabIds.clear();
             injectedIds.clear();
+            streamIds.clear();
             if (hostContainer != null && hostContainer.getParent() instanceof ViewGroup) {
                 ((ViewGroup) hostContainer.getParent()).removeView(hostContainer);
             }
@@ -212,6 +215,7 @@ public class VyroWebViewPlugin extends Plugin {
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !isPrivate);
 
         tryAttachDocumentStartShield(tabId, wv);
+        tryAttachStreamShield(tabId, wv);
 
         wv.setWebViewClient(new WebViewClient() {
             @Override
@@ -240,6 +244,10 @@ public class VyroWebViewPlugin extends Plugin {
                 // Fallback injection only when WebView lacks DOCUMENT_START_SCRIPT support
                 if (!injectedIds.contains(tabId) && !shieldScript.isEmpty() && isYouTubeHost(url)) {
                     view.evaluateJavascript(shieldScript, null);
+                }
+                if (isYouTubeHost(url)) view.evaluateJavascript(YT_CLEAN_UI, null);
+                if (shieldsEnabled && !streamIds.contains(tabId) && !streamScript.isEmpty()) {
+                    view.evaluateJavascript(streamScript, null);
                 }
                 emitTabEvent(tabId, url, view.getTitle(), false, 1.0, view.canGoBack(), view.canGoForward());
             }
@@ -278,7 +286,9 @@ public class VyroWebViewPlugin extends Plugin {
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     Gravity.CENTER
                 );
+                view.setBackgroundColor(Color.BLACK);
                 decor.addView(view, lp);
+                setImmersive(true);
                 if (hostContainer != null) hostContainer.setVisibility(View.GONE);
             }
 
@@ -299,6 +309,26 @@ public class VyroWebViewPlugin extends Plugin {
         return wv;
     }
 
+    // Non-YouTube video ads; the script itself exits on YouTube
+    private void tryAttachStreamShield(String tabId, WebView wv) {
+        if (!shieldsEnabled || streamScript.isEmpty() || streamIds.contains(tabId)) return;
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(wv, streamScript, Collections.singleton("*"));
+            streamIds.add(tabId);
+        }
+    }
+
+    @PluginMethod
+    public void setStreamScript(PluginCall call) {
+        streamScript = call.getString("script", "");
+        getActivity().runOnUiThread(() -> {
+            for (Map.Entry<String, WebView> entry : tabWebViews.entrySet()) {
+                tryAttachStreamShield(entry.getKey(), entry.getValue());
+            }
+        });
+        call.resolve();
+    }
+
     private void tryAttachDocumentStartShield(String tabId, WebView wv) {
         if (shieldScript.isEmpty() || injectedIds.contains(tabId)) return;
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -307,11 +337,34 @@ public class VyroWebViewPlugin extends Plugin {
         }
     }
 
+    // Fullscreen video: hide system bars so they never sit on top of the player controls
+    private void setImmersive(boolean on) {
+        android.view.Window window = getActivity().getWindow();
+        androidx.core.view.WindowInsetsControllerCompat bars =
+            new androidx.core.view.WindowInsetsControllerCompat(window, window.getDecorView());
+        int types = androidx.core.view.WindowInsetsCompat.Type.systemBars();
+        if (on) {
+            bars.setSystemBarsBehavior(androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            bars.hide(types);
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            bars.show(types);
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    }
+
+    // Layout-only cleanup, separate from the ad blocker: hide "Open app" banners that cover content
+    private static final String YT_CLEAN_UI =
+        "(function(){if(document.getElementById('vyro-clean-ui'))return;var s=document.createElement('style');"
+        + "s.id='vyro-clean-ui';s.textContent='ytm-app-promo,ytm-mealbar-promo-renderer,.mobile-topbar-header-sign-in-button~ytm-button-renderer,ytm-upsell-dialog-renderer{display:none!important}';"
+        + "(document.head||document.documentElement).appendChild(s);})()";
+
     private void exitFullscreenInternal() {
         if (fullscreenView != null) {
             ViewGroup decor = (ViewGroup) getActivity().getWindow().getDecorView();
             decor.removeView(fullscreenView);
             fullscreenView = null;
+            setImmersive(false);
         }
         if (fullscreenCallback != null) {
             try {
@@ -478,6 +531,7 @@ public class VyroWebViewPlugin extends Plugin {
             WebView wv = tabWebViews.remove(tabId);
             boolean isPrivate = privateTabIds.remove(tabId);
             injectedIds.remove(tabId);
+            streamIds.remove(tabId);
             if (wv != null) destroyWebView(wv, isPrivate);
             if (tabId != null && tabId.equals(activeTabId)) activeTabId = null;
             applyLayout();

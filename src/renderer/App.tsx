@@ -176,7 +176,12 @@ export const App: React.FC = () => {
     qrOpen ||
     Boolean(readerHtml) ||
     media.stealth144p ||
-    media.pocketGuard;
+    media.pocketGuard ||
+    // the native page view draws above the web UI, so it must hide for these too
+    tiltVeil ||
+    privacyVeil ||
+    fireSweep ||
+    !settings.onboardingComplete;
 
   // Sync initial data & native IPC subscriptions
   useEffect(() => {
@@ -275,9 +280,13 @@ export const App: React.FC = () => {
     syncInsets();
     const timer = window.setTimeout(syncInsets, 220);
     window.addEventListener('resize', syncInsets);
+    // follow the bar while it animates, so the page never covers it
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(syncInsets);
+    if (observer && footerRef.current) observer.observe(footerRef.current);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener('resize', syncInsets);
+      observer?.disconnect();
     };
   }, [isHome, findBarOpen, isMobilePreview, dockCompact]);
 
@@ -1062,7 +1071,7 @@ export const App: React.FC = () => {
       <FireSweepOverlay active={fireSweep} />
 
       {toast && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 chrome-glass chrome-glass-prism px-4 py-2 rounded-full text-[12px] text-white shadow-2xl">
+        <div className={`fixed ${isHome ? 'top-16' : 'bottom-1'} left-1/2 -translate-x-1/2 z-50 whitespace-nowrap chrome-glass chrome-glass-prism px-4 py-2 rounded-full text-[12px] text-white shadow-2xl`}>
           {toast}
         </div>
       )}

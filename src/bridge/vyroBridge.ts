@@ -18,6 +18,7 @@ import type {
 } from '../shared/types';
 import { computeTabGradient, extractDomain, getDefaultFilterLists, normalizeBrowserUrl } from '../engine/filterEngine';
 import { buildYouTubeShieldScript, createInitialYouTubeMediaState } from '../engine/youtubeShield';
+import { buildStreamAdShieldScript } from '../engine/streamAdShield';
 import { checkGitHubLatestRelease } from '../engine/updater';
 import { hashPasscode } from '../engine/vaultCrypto';
 
@@ -30,6 +31,7 @@ interface NativeVyroAudioPlugin {
 }
 
 interface NativeVyroWebViewPlugin {
+  setStreamScript(options: { script: string }): Promise<void>;
   setShieldScript: (opts: { script: string }) => Promise<void>;
   setShieldsEnabled: (opts: { enabled: boolean }) => Promise<void>;
   navigate: (opts: { tabId: string; url: string; isPrivate?: boolean; isDesktopMode?: boolean }) => Promise<void>;
@@ -66,7 +68,7 @@ const VyroWebViewNative = Capacitor.isNativePlatform()
   : null;
 
 const STORAGE_KEY = 'vyro_browser_local_state_v1';
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.2.1';
 
 interface LocalState {
   tabs: TabItem[];
@@ -220,6 +222,7 @@ export function createBrowserFallbackBridge(): VyroAPI {
 
   if (VyroWebViewNative) {
     VyroWebViewNative.setShieldScript({ script: buildYouTubeShieldScript() }).catch(() => {});
+    VyroWebViewNative.setStreamScript({ script: buildStreamAdShieldScript() }).catch(() => {});
     VyroWebViewNative.setShieldsEnabled({ enabled: state.privacy.globalShieldsEnabled }).catch(() => {});
     VyroWebViewNative.addListener?.('vyroWebTabEvent', (evt) => {
       const tab = state.tabs.find((t) => t.id === evt.tabId);

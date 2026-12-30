@@ -40,6 +40,16 @@ if (typeof location !== 'undefined' && /(^|\.)youtube\.com$/i.test(location.host
   }
 }
 
+// Non-YouTube video ads
+if (typeof location !== 'undefined' && /^https?:$/.test(location.protocol) && !/(^|\.)youtube\.com$/i.test(location.hostname)) {
+  try {
+    const script = ipcRenderer.sendSync('vyro:get-stream-shield') as string;
+    if (script) void webFrame.executeJavaScript(script, true);
+  } catch {
+    // Page works normally without it
+  }
+}
+
 function hideDesktopScrollbars(): void {
   if (document.getElementById('vyro-hide-scrollbars')) return;
   const style = document.createElement('style');
