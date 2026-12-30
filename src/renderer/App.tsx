@@ -274,8 +274,10 @@ export const App: React.FC = () => {
     const syncInsets = () => {
       const topEl = isHome ? headerRef.current : inspectorRef.current;
       const top = topEl ? Math.ceil(topEl.getBoundingClientRect().bottom) : 0;
-      const bottom = footerRef.current ? Math.ceil(footerRef.current.getBoundingClientRect().height) : 48;
-      window.vyro?.system.setViewportInsets?.({ top, bottom }).catch(() => {});
+      // distance from the bar's top edge, so a gap below the bar is not covered by the page
+      const viewportHeight = window.innerHeight;
+      const bottom = footerRef.current ? Math.ceil(viewportHeight - footerRef.current.getBoundingClientRect().top) : 48;
+      window.vyro?.system.setViewportInsets?.({ top, bottom, viewportHeight }).catch(() => {});
     };
     syncInsets();
     const timer = window.setTimeout(syncInsets, 220);

@@ -87,6 +87,9 @@ public class VyroWebViewPlugin extends Plugin {
     private boolean overlaysOpen = false;
     private int topInsetPx = 0;
     private int bottomInsetPx = 0;
+    private int cssTop = 0;
+    private int cssBottom = 0;
+    private int cssViewport = 0;
     private volatile boolean shieldsEnabled = true;
 
     @Override
@@ -170,8 +173,24 @@ public class VyroWebViewPlugin extends Plugin {
         return Math.round(dp * getContext().getResources().getDisplayMetrics().density);
     }
 
+    // Map web-page coordinates onto the real screen using the app WebView's actual size and position
+    private void measureInsets() {
+        View web = getBridge().getWebView();
+        ViewGroup content = getActivity().findViewById(android.R.id.content);
+        if (cssViewport <= 0 || web == null || content == null || web.getHeight() == 0) return;
+        int[] webAt = new int[2];
+        int[] contentAt = new int[2];
+        web.getLocationInWindow(webAt);
+        content.getLocationInWindow(contentAt);
+        int offset = webAt[1] - contentAt[1];
+        float scale = web.getHeight() / (float) cssViewport;
+        topInsetPx = offset + Math.round(cssTop * scale);
+        bottomInsetPx = content.getHeight() - offset - Math.round((cssViewport - cssBottom) * scale);
+    }
+
     private void applyLayout() {
         if (hostContainer == null) return;
+        measureInsets();
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) hostContainer.getLayoutParams();
         if (lp != null) {
             lp.topMargin = Math.max(0, topInsetPx);
@@ -357,7 +376,10 @@ public class VyroWebViewPlugin extends Plugin {
     private static final String YT_CLEAN_UI =
         "(function(){if(document.getElementById('vyro-clean-ui'))return;var s=document.createElement('style');"
         + "s.id='vyro-clean-ui';s.textContent='ytm-app-promo,ytm-mealbar-promo-renderer,.mobile-topbar-header-sign-in-button~ytm-button-renderer,ytm-upsell-dialog-renderer{display:none!important}';"
-        + "(document.head||document.documentElement).appendChild(s);})()";
+        + "(document.head||document.documentElement).appendChild(s);"
+        + "var t;function h(){t=0;document.querySelectorAll('ytm-mobile-topbar-renderer a,ytm-mobile-topbar-renderer button,header a,header button')"
+        + ".forEach(function(e){if(/^\\s*open app\\s*$/i.test(e.textContent))e.style.setProperty('display','none','important');});}"
+        + "new MutationObserver(function(){if(!t)t=setTimeout(h,200);}).observe(document.documentElement,{childList:true,subtree:true});h();})()";
 
     private void exitFullscreenInternal() {
         if (fullscreenView != null) {
@@ -621,6 +643,9 @@ public class VyroWebViewPlugin extends Plugin {
     public void setViewportInsets(PluginCall call) {
         Integer topDp = call.getInt("top", 0);
         Integer bottomDp = call.getInt("bottom", 66);
+        cssTop = topDp != null ? topDp : 0;
+        cssBottom = bottomDp != null ? bottomDp : 66;
+        cssViewport = call.getInt("viewportHeight", 0);
         topInsetPx = dpToPx(topDp != null ? topDp : 0);
         bottomInsetPx = dpToPx(bottomDp != null ? bottomDp : 66);
         getActivity().runOnUiThread(this::applyLayout);

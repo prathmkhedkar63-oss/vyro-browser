@@ -312,7 +312,7 @@ export interface VyroAPI {
     minimizeWindow?: () => Promise<void>;
     closeWindow?: () => Promise<void>;
     setOverlaysOpen?: (open: boolean) => Promise<void>;
-    setViewportInsets?: (insets: { top: number; bottom: number }) => Promise<void>;
+    setViewportInsets?: (insets: { top: number; bottom: number; viewportHeight?: number }) => Promise<void>;
     onBundleUpdated?: (callback: (payload: { stale: boolean }) => void) => () => void;
     onWebviewScroll?: (callback: (direction: 'up' | 'down') => void) => () => void;
     onChromeAction?: (callback: (action: string) => void) => () => void;

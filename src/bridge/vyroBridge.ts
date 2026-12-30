@@ -43,7 +43,7 @@ interface NativeVyroWebViewPlugin {
   goForward: () => Promise<{ handled: boolean }>;
   setDesktopMode: (opts: { tabId: string; enabled: boolean }) => Promise<void>;
   setOverlaysOpen: (opts: { open: boolean }) => Promise<void>;
-  setViewportInsets: (opts: { top: number; bottom: number }) => Promise<void>;
+  setViewportInsets: (opts: { top: number; bottom: number; viewportHeight?: number }) => Promise<void>;
   execMedia: (opts: { tabId?: string; commandJson: string }) => Promise<void>;
   addListener?: (
     eventName: string,
@@ -68,7 +68,7 @@ const VyroWebViewNative = Capacitor.isNativePlatform()
   : null;
 
 const STORAGE_KEY = 'vyro_browser_local_state_v1';
-const APP_VERSION = '1.2.1';
+const APP_VERSION = '1.3.1';
 
 interface LocalState {
   tabs: TabItem[];
