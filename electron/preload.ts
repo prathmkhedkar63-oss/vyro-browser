@@ -1,0 +1,119 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import type { TabItem, VyroAPI, YouTubeMediaState } from '../src/shared/types';
+
+const vyroApi: VyroAPI = {
+  tabs: {
+    list: () => ipcRenderer.invoke('vyro:tabs:list'),
+    getActiveId: () => ipcRenderer.invoke('vyro:tabs:getActiveId'),
+    create: (options) => ipcRenderer.invoke('vyro:tabs:create', options),
+    close: (tabId) => ipcRenderer.invoke('vyro:tabs:close', tabId),
+    switch: (tabId) => ipcRenderer.invoke('vyro:tabs:switch', tabId),
+    restoreClosed: () => ipcRenderer.invoke('vyro:tabs:restoreClosed'),
+    reload: (tabId) => ipcRenderer.invoke('vyro:tabs:reload', tabId),
+    stop: (tabId) => ipcRenderer.invoke('vyro:tabs:stop', tabId),
+    goBack: (tabId) => ipcRenderer.invoke('vyro:tabs:goBack', tabId),
+    goForward: (tabId) => ipcRenderer.invoke('vyro:tabs:goForward', tabId),
+    navigate: (urlOrQuery, tabId) => ipcRenderer.invoke('vyro:tabs:navigate', urlOrQuery, tabId),
+    setDesktopMode: (tabId, enabled) => ipcRenderer.invoke('vyro:tabs:setDesktopMode', tabId, enabled),
+    setBackgroundPlay: (tabId, enabled) => ipcRenderer.invoke('vyro:tabs:setBackgroundPlay', tabId, enabled),
+    execMedia: (command, tabId) => ipcRenderer.invoke('vyro:tabs:execMedia', command, tabId),
+    getMediaState: (tabId) => ipcRenderer.invoke('vyro:tabs:getMediaState', tabId),
+    getRelatedMedia: (tabId) => ipcRenderer.invoke('vyro:tabs:getRelatedMedia', tabId),
+    saveAsPdf: (tabId) => ipcRenderer.invoke('vyro:tabs:saveAsPdf', tabId),
+    captureScreenshot: (tabId) => ipcRenderer.invoke('vyro:tabs:captureScreenshot', tabId),
+    setSplitView: (tabIds) => ipcRenderer.invoke('vyro:tabs:setSplitView', tabIds),
+    runUtility: (action, payload) => ipcRenderer.invoke('vyro:tabs:runUtility', action, payload),
+  },
+  privacy: {
+    getStats: () => ipcRenderer.invoke('vyro:privacy:getStats'),
+    getSiteBlocked: (domain) => ipcRenderer.invoke('vyro:privacy:getSiteBlocked', domain),
+    getFilterLists: () => ipcRenderer.invoke('vyro:privacy:getFilterLists'),
+    updateFilterLists: () => ipcRenderer.invoke('vyro:privacy:updateFilterLists'),
+    setSiteException: (domain, paused) => ipcRenderer.invoke('vyro:privacy:setSiteException', domain, paused),
+    toggleGlobalShields: (enabled) => ipcRenderer.invoke('vyro:privacy:toggleGlobalShields', enabled),
+    getSitePermissions: (domain) => ipcRenderer.invoke('vyro:privacy:getSitePermissions', domain),
+    setSitePermission: (domain, permission, decision) =>
+      ipcRenderer.invoke('vyro:privacy:setSitePermission', domain, permission, decision),
+    clearSiteData: (domain) => ipcRenderer.invoke('vyro:privacy:clearSiteData', domain),
+    getYouTubeDiagnostics: () => ipcRenderer.invoke('vyro:privacy:getYouTubeDiagnostics'),
+    panicWipe: (options) => ipcRenderer.invoke('vyro:privacy:panicWipe', options),
+  },
+  bookmarks: {
+    list: () => ipcRenderer.invoke('vyro:bookmarks:list'),
+    add: (item) => ipcRenderer.invoke('vyro:bookmarks:add', item),
+    remove: (id) => ipcRenderer.invoke('vyro:bookmarks:remove', id),
+    toggle: (title, url) => ipcRenderer.invoke('vyro:bookmarks:toggle', title, url),
+  },
+  history: {
+    list: () => ipcRenderer.invoke('vyro:history:list'),
+    add: (entry) => ipcRenderer.invoke('vyro:history:add', entry),
+    remove: (id) => ipcRenderer.invoke('vyro:history:remove', id),
+    clear: (preserveYoutube) => ipcRenderer.invoke('vyro:history:clear', preserveYoutube),
+  },
+  downloads: {
+    list: () => ipcRenderer.invoke('vyro:downloads:list'),
+    add: (item) => ipcRenderer.invoke('vyro:downloads:add', item),
+    remove: (id) => ipcRenderer.invoke('vyro:downloads:remove', id),
+    clear: () => ipcRenderer.invoke('vyro:downloads:clear'),
+  },
+  shortcuts: {
+    list: () => ipcRenderer.invoke('vyro:shortcuts:list'),
+    add: (item) => ipcRenderer.invoke('vyro:shortcuts:add', item),
+    remove: (id) => ipcRenderer.invoke('vyro:shortcuts:remove', id),
+  },
+  settings: {
+    get: () => ipcRenderer.invoke('vyro:settings:get'),
+    update: (patch) => ipcRenderer.invoke('vyro:settings:update', patch),
+  },
+  vault: {
+    isInitialized: () => ipcRenderer.invoke('vyro:vault:isInitialized'),
+    isUnlocked: () => ipcRenderer.invoke('vyro:vault:isUnlocked'),
+    setupPasscode: (passcode) => ipcRenderer.invoke('vyro:vault:setupPasscode', passcode),
+    unlock: (passcode, biometric) => ipcRenderer.invoke('vyro:vault:unlock', passcode, biometric),
+    lock: () => ipcRenderer.invoke('vyro:vault:lock'),
+    listItems: () => ipcRenderer.invoke('vyro:vault:listItems'),
+    saveItem: (item) => ipcRenderer.invoke('vyro:vault:saveItem', item),
+    deleteItem: (id) => ipcRenderer.invoke('vyro:vault:deleteItem', id),
+  },
+  docs: {
+    list: () => ipcRenderer.invoke('vyro:docs:list'),
+    saveRecord: (doc) => ipcRenderer.invoke('vyro:docs:saveRecord', doc),
+    deleteRecord: (id) => ipcRenderer.invoke('vyro:docs:deleteRecord', id),
+  },
+  updater: {
+    getCurrentVersion: () => ipcRenderer.invoke('vyro:updater:getCurrentVersion'),
+    checkForUpdates: (repoOverride) => ipcRenderer.invoke('vyro:updater:checkForUpdates', repoOverride),
+  },
+  system: {
+    getPlatform: () => 'electron',
+    isMobilePreview: () => process.argv.includes('--mobile-preview'),
+    refreshMobileBundle: () => ipcRenderer.invoke('vyro:system:refreshMobileBundle'),
+    checkBundleUpdated: () => ipcRenderer.invoke('vyro:system:checkBundleUpdated'),
+    minimizeWindow: () => ipcRenderer.invoke('vyro:system:minimizeWindow'),
+    closeWindow: () => ipcRenderer.invoke('vyro:system:closeWindow'),
+    setOverlaysOpen: (open: boolean) => ipcRenderer.invoke('vyro:ui:setOverlaysOpen', open),
+    onBundleUpdated: (callback) => {
+      const listener = (_evt: Electron.IpcRendererEvent, payload: { stale: boolean }) => {
+        callback(payload);
+      };
+      ipcRenderer.on('vyro:bundle-status', listener);
+      return () => ipcRenderer.removeListener('vyro:bundle-status', listener);
+    },
+    onStateSync: (callback) => {
+      const listener = (_evt: Electron.IpcRendererEvent, payload: { tabs: TabItem[]; activeTabId: string | null }) => {
+        callback(payload);
+      };
+      ipcRenderer.on('vyro:state-sync', listener);
+      return () => ipcRenderer.removeListener('vyro:state-sync', listener);
+    },
+    onMediaSync: (callback) => {
+      const listener = (_evt: Electron.IpcRendererEvent, state: YouTubeMediaState) => {
+        callback(state);
+      };
+      ipcRenderer.on('vyro:media-sync', listener);
+      return () => ipcRenderer.removeListener('vyro:media-sync', listener);
+    },
+  },
+};
+
+contextBridge.exposeInMainWorld('vyro', vyroApi);

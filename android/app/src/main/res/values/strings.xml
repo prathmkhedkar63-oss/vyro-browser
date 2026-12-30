@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">VYRO</string>
+    <string name="title_activity_main">VYRO</string>
+    <string name="package_name">org.vyro.browser</string>
+    <string name="custom_url_scheme">org.vyro.browser</string>
+</resources>
