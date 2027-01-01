@@ -1,12 +1,5 @@
 # Changelog
 
-## 1.4.1
-- Refined AMOLED Liquid Glass surfaces with softer prismatic lighting and more consistent depth.
-- Polished home-screen favorite tiles, private search field, and YouTube player card.
-- Improved compact-screen spacing, touch feedback, and reduced-motion handling.
-- Updated Android and application version metadata to 1.4.1.
-
-
 ## 1.4.0
 - VYRO Control API: change theme, settings and tabs with `>` commands in the address bar. See VYRO_CONTROL.md.
 - AMOLED glass theme: true black, soft glows, translucent controls.
