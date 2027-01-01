@@ -23,6 +23,7 @@ import type {
   YouTubeShieldDiagnostics,
 } from '../../shared/types';
 import { PlasmaOrb3D } from './VyroLogo';
+import { SiteFavicon } from './SiteFavicon';
 
 interface PrivacyCenterProps {
   open: boolean;
@@ -58,6 +59,7 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
 }) => {
   const [tab, setTab] = useState<'shields' | 'permissions'>('shields');
   const [updatingLists, setUpdatingLists] = useState(false);
+  const [clearedNote, setClearedNote] = useState(false);
   const [perms, setPerms] = useState<SitePermissions>({
     domain: currentDomain,
     camera: 'ask',
@@ -75,6 +77,7 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
 
   const sitePaused = stats.exceptions.some((e) => e.domain === currentDomain && e.shieldsPaused);
   const orbPaused = !stats.globalShieldsEnabled || sitePaused;
+  const filterErrorCount = (diagnostics?.activeLists ?? stats.filterLists).reduce((sum, l) => sum + (l.errors ?? 0), 0);
 
   const handlePermissionChange = async (kind: PermissionKind, decision: PermissionDecision) => {
     const next = await window.vyro.privacy.setSitePermission(currentDomain, kind, decision);
@@ -214,22 +217,26 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
                 <div className="bg-white/[0.04] rounded-xl p-2.5">
                   <span className="text-[#8E8E93] block text-[11px]">Native Player</span>
                   <span className="text-emerald-300 font-semibold">
-                    {diagnostics?.nativeModeIntact ? 'Official youtube.com' : 'Checking'}
+                    {diagnostics?.nativeModeIntact ? 'Official youtube.com' : 'Standby'}
                   </span>
                 </div>
                 <div className="bg-white/[0.04] rounded-xl p-2.5">
                   <span className="text-[#8E8E93] block text-[11px]">Media Chunks</span>
-                  <span className="text-emerald-300 font-semibold">googlevideo Allowed</span>
+                  <span className={`font-semibold ${diagnostics?.googleVideoMediaAllowed === false ? 'text-amber-300' : 'text-emerald-300'}`}>
+                    {diagnostics?.googleVideoMediaAllowed === false ? 'Check Rules' : 'googlevideo Allowed'}
+                  </span>
                 </div>
                 <div className="bg-white/[0.04] rounded-xl p-2.5">
-                  <span className="text-[#8E8E93] block text-[11px]">Auto-Skip Latency</span>
+                  <span className="text-[#8E8E93] block text-[11px]">YT Ads Blocked</span>
                   <span className="text-white font-semibold tabular-nums">
-                    {diagnostics?.lastSkipLatencyMs ?? 6} ms · 0 Popups
+                    {diagnostics?.blockedYoutubeAds ?? 0} · {diagnostics?.lastSkipLatencyMs ?? 0} ms
                   </span>
                 </div>
                 <div className="bg-white/[0.04] rounded-xl p-2.5">
                   <span className="text-[#8E8E93] block text-[11px]">Filter Errors</span>
-                  <span className="text-white font-semibold tabular-nums">0 Errors</span>
+                  <span className={`font-semibold tabular-nums ${filterErrorCount > 0 ? 'text-amber-300' : 'text-white'}`}>
+                    {filterErrorCount} Errors
+                  </span>
                 </div>
               </div>
 
@@ -280,13 +287,24 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
         ) : (
           <div className="chrome-glass chrome-glass-prism rounded-2xl p-4 flex flex-col gap-3">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <div>
-                <span className="text-[11px] uppercase tracking-wider text-[#8E8E93]">Site Identity</span>
-                <h3 className="font-display text-[16px] font-semibold text-white">{currentDomain}</h3>
+              <div className="flex items-center gap-3 min-w-0">
+                <SiteFavicon
+                  url={currentDomain === 'vyro.local' ? 'vyro://home' : `https://${currentDomain}`}
+                  title={currentDomain}
+                  size={34}
+                />
+                <div className="min-w-0">
+                  <span className="text-[11px] uppercase tracking-wider text-[#8E8E93]">Site Identity</span>
+                  <h3 className="font-display text-[16px] font-semibold text-white truncate">{currentDomain}</h3>
+                </div>
               </div>
-              <span className="px-2.5 py-1 rounded-full bg-emerald-400/15 text-emerald-300 text-[11px] font-semibold flex items-center gap-1">
-                {currentDomain === 'vyro.local' ? <ShieldCheck className="w-3.5 h-3.5" /> : <ShieldAlert className="w-3.5 h-3.5" />}
-                <span>TLS 1.3</span>
+              <span className="px-2.5 py-1 rounded-full bg-emerald-400/15 text-emerald-300 text-[11px] font-semibold flex items-center gap-1 shrink-0">
+                {currentDomain === 'vyro.local' || stats.globalShieldsEnabled ? (
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                ) : (
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                )}
+                <span>{currentDomain === 'vyro.local' ? 'Internal' : 'HTTPS'}</span>
               </span>
             </div>
 
@@ -322,11 +340,15 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
 
             <button
               type="button"
-              onClick={() => window.vyro.privacy.clearSiteData(currentDomain)}
+              onClick={async () => {
+                await window.vyro.privacy.clearSiteData(currentDomain);
+                setClearedNote(true);
+                setTimeout(() => setClearedNote(false), 2000);
+              }}
               className="st-action-3d mt-2 py-2.5 rounded-xl bg-white/5 text-rose-200 text-[12px] font-semibold flex items-center justify-center gap-2"
             >
               <Trash2 className="w-4 h-4" />
-              <span>Clear Cookies & Site Storage</span>
+              <span>{clearedNote ? `Cleared data for ${currentDomain}` : 'Clear Cookies & Site Storage'}</span>
             </button>
           </div>
         )}

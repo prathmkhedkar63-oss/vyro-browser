@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { BookmarkItem, ClosedTabEntry, DownloadItem, HistoryEntry, VaultItem } from '../../shared/types';
 import { decryptVaultSecret, encryptVaultSecret } from '../../engine/vaultCrypto';
+import { SiteFavicon } from './SiteFavicon';
 
 interface LibraryHubProps {
   open: boolean;
@@ -197,6 +198,7 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
               .filter((b) => !q || b.title.toLowerCase().includes(q) || b.url.toLowerCase().includes(q))
               .map((bm) => (
                 <div key={bm.id} className="chrome-glass rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+                  <SiteFavicon url={bm.url} title={bm.title} size={28} />
                   <button
                     type="button"
                     onClick={() => {
@@ -242,6 +244,7 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
               .filter((h) => !q || h.title.toLowerCase().includes(q) || h.url.toLowerCase().includes(q))
               .map((entry) => (
                 <div key={entry.id} className="chrome-glass rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+                  <SiteFavicon url={entry.url} title={entry.title} size={28} />
                   <button
                     type="button"
                     onClick={() => {

@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
+  "version": "1.5.0",
   "target": "mobile",
   "theme": {
     "id": "ios-liquid-glass",
@@ -14,7 +14,7 @@
     "specular": "rgba(255, 255, 255, 0.34)",
     "blurPx": 32,
     "saturatePct": 180,
-    "accent": "#a5f3fc",
+    "accent": "#3ee6c1",
     "accentSecondary": "#ddd6fe",
     "prismGradient": "linear-gradient(90deg, #a5f3fc 0%, #ddd6fe 25%, #fbcfe8 50%, #bbf7d0 75%, #fde68a 100%)",
     "liquidChrome": "linear-gradient(145deg, #ffffff 0%, #e4e4e7 32%, #a1a1aa 62%, #f4f4f5 100%)"

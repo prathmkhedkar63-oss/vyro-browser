@@ -1,6 +1,7 @@
 ﻿import React, { useRef, useState } from 'react';
-import { Flame, Globe, LayoutGrid, Lock, Plus, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import { Flame, LayoutGrid, Lock, Plus, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
 import type { ClosedTabEntry, TabItem } from '../../shared/types';
+import { SiteFavicon } from './SiteFavicon';
 
 interface SliderTabs3DProps {
   open: boolean;
@@ -217,8 +218,12 @@ export const SliderTabs3D: React.FC<SliderTabs3DProps> = ({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-5 h-5 rounded-md bg-white/10 flex items-center justify-center shrink-0">
-                          {tab.isPrivate ? <Lock className="w-3 h-3 text-violet-200" /> : <Globe className="w-3 h-3 text-cyan-200" />}
+                        <span className="w-5 h-5 rounded-md bg-white/10 flex items-center justify-center shrink-0 overflow-hidden">
+                          {tab.isPrivate ? (
+                            <Lock className="w-3 h-3 text-violet-200" />
+                          ) : (
+                            <SiteFavicon url={tab.url} title={tab.title} size={20} className="!rounded-md !border-0" />
+                          )}
                         </span>
                         <span className="text-[11px] text-zinc-300 truncate">{tab.url}</span>
                       </div>
@@ -288,7 +293,14 @@ export const SliderTabs3D: React.FC<SliderTabs3DProps> = ({
               }}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] text-zinc-300 truncate">{tab.url}</span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {tab.isPrivate ? (
+                    <Lock className="w-3 h-3 text-violet-200 shrink-0" />
+                  ) : (
+                    <SiteFavicon url={tab.url} title={tab.title} size={18} className="!rounded-md !border-0" />
+                  )}
+                  <span className="text-[11px] text-zinc-300 truncate">{tab.url}</span>
+                </div>
                 <button
                   type="button"
                   onClick={(e) => {

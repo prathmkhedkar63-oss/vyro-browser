@@ -83,6 +83,7 @@ export type MediaExecCommand =
   | { type: 'setShuffle'; enabled: boolean }
   | { type: 'setRepeat'; enabled: boolean }
   | { type: 'toggleSubtitles' }
+  | { type: 'resetStream' }
   | { type: 'playQueueTrack'; track: RelatedTrack };
 
 export interface FilterListStatus {

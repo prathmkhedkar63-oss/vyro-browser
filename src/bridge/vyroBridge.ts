@@ -112,11 +112,11 @@ function defaultLocalState(): LocalState {
     media: createInitialYouTubeMediaState(),
     privacy: {
       globalShieldsEnabled: true,
-      adsBlocked: 942,
-      trackersBlocked: 418,
-      scriptsBlocked: 68,
-      totalBlocked: 1428,
-      dataSavedKb: 19840,
+      adsBlocked: 0,
+      trackersBlocked: 0,
+      scriptsBlocked: 0,
+      totalBlocked: 0,
+      dataSavedKb: 0,
       dohProvider: 'cloudflare',
       exceptions: [],
       filterLists: getDefaultFilterLists(),
@@ -439,14 +439,40 @@ export function createBrowserFallbackBridge(): VyroAPI {
       },
       getMediaState: async () => state.media,
       getRelatedMedia: async () => state.media.queue,
-      saveAsPdf: async () => ({ ok: true }),
-      captureScreenshot: async () => ({ ok: true }),
+      saveAsPdf: async () => ({ ok: false }),
+      captureScreenshot: async () => ({ ok: false }),
       setSplitView: async () => {},
-      runUtility: async () => ({ ok: true }),
+      runUtility: async (action) => {
+        const activeTab = state.tabs.find((t) => t.id === state.activeTabId);
+        if (action === 'shareSheet' && activeTab && !activeTab.url.startsWith('vyro://')) {
+          try {
+            if (navigator.share) {
+              await navigator.share({ title: activeTab.title, url: activeTab.url });
+              return { ok: true, data: activeTab.url };
+            }
+            if (navigator.clipboard) {
+              await navigator.clipboard.writeText(activeTab.url);
+              return { ok: true, data: 'copied' };
+            }
+          } catch {
+            return { ok: false };
+          }
+        }
+        if (action === 'readerMode' && activeTab && !activeTab.url.startsWith('vyro://')) {
+          return {
+            ok: true,
+            data: `Reader Mode for ${activeTab.title}\n\nOpen this page in Desktop VYRO for full article extraction.`,
+          };
+        }
+        return { ok: true };
+      },
     },
     privacy: {
       getStats: async () => state.privacy,
-      getSiteBlocked: async () => 14,
+      getSiteBlocked: async (domain) => {
+        const tab = state.tabs.find((t) => extractDomain(t.url) === domain);
+        return tab?.blockedCount ?? 0;
+      },
       getFilterLists: async () => state.privacy.filterLists,
       updateFilterLists: async () => {
         state.privacy.filterLists = getDefaultFilterLists(new Date().toISOString());
@@ -486,14 +512,17 @@ export function createBrowserFallbackBridge(): VyroAPI {
         persist();
         return current;
       },
-      clearSiteData: async () => {},
+      clearSiteData: async (domain) => {
+        state.history = state.history.filter((h) => extractDomain(h.url) !== domain);
+        persist();
+      },
       getYouTubeDiagnostics: async () => ({
-        nativeModeIntact: true,
+        nativeModeIntact: Boolean(VyroWebViewNative || Capacitor.isNativePlatform()),
         autoplayUnlocked: true,
-        adblockPopupSuppressed: true,
+        adblockPopupSuppressed: state.privacy.globalShieldsEnabled,
         googleVideoMediaAllowed: true,
         blockedYoutubeAds: state.privacy.adsBlocked,
-        lastSkipLatencyMs: 6,
+        lastSkipLatencyMs: 0,
         activeLists: state.privacy.filterLists,
       }),
       panicWipe: async (options) => {

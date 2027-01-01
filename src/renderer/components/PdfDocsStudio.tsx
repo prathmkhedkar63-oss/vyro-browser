@@ -1,6 +1,7 @@
 ﻿import React, { useEffect, useState } from 'react';
 import {
   Combine,
+  Download,
   Droplets,
   Eraser,
   FileCheck2,
@@ -28,6 +29,11 @@ import {
   watermarkPdf,
 } from '../../engine/pdfStudio';
 
+import {
+  decryptVaultSecret,
+  encryptVaultSecret,
+} from '../../engine/vaultCrypto';
+
 interface PdfDocsStudioProps {
   open: boolean;
   onClose: () => void;
@@ -38,6 +44,11 @@ export const PdfDocsStudio: React.FC<PdfDocsStudioProps> = ({ open, onClose }) =
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [darkModePreview, setDarkModePreview] = useState(true);
   const [statusMessage, setStatusMessage] = useState('Ready — Select or import a PDF');
+  const [signerText, setSignerText] = useState('VYRO Verified Signer');
+  const [watermarkText, setWatermarkText] = useState('CONFIDENTIAL · VYRO');
+  const [splitFrom, setSplitFrom] = useState(1);
+  const [splitTo, setSplitTo] = useState(1);
+  const [lockPasscode, setLockPasscode] = useState('');
 
   useEffect(() => {
     if (!open || !window.vyro) return;
@@ -108,24 +119,36 @@ export const PdfDocsStudio: React.FC<PdfDocsStudioProps> = ({ open, onClose }) =
         const out = await mergePdfs(list);
         await savePdfBytes(`Merged-${name}`, out.bytes, out.pageCount);
       } else if (tool === 'split') {
-        const out = await splitPdf(bytes, 1, 1);
-        await savePdfBytes(`Split-P1-${name}`, out.bytes, out.pageCount);
+        const out = await splitPdf(bytes, Math.max(1, splitFrom), Math.max(splitFrom, splitTo));
+        await savePdfBytes(`Split-P${splitFrom}-${splitTo}-${name}`, out.bytes, out.pageCount);
       } else if (tool === 'compress') {
         const out = await compressPdf(bytes);
         await savePdfBytes(`Compressed-${name}`, out.bytes, out.pageCount);
       } else if (tool === 'sign') {
-        const out = await signPdf(bytes, 'VYRO Verified Signer');
+        const out = await signPdf(bytes, signerText.trim() || 'VYRO Verified Signer');
         await savePdfBytes(`Signed-${name}`, out.bytes, out.pageCount);
       } else if (tool === 'watermark') {
-        const out = await watermarkPdf(bytes, 'CONFIDENTIAL · VYRO');
+        const out = await watermarkPdf(bytes, watermarkText.trim() || 'CONFIDENTIAL · VYRO');
         await savePdfBytes(`Watermarked-${name}`, out.bytes, out.pageCount);
       } else if (tool === 'scrub') {
         const out = await scrubPdfMetadata(bytes);
         await savePdfBytes(`CleanMeta-${name}`, out.bytes, out.pageCount);
       } else if (tool === 'lock' && selectedDoc) {
-        await window.vyro.docs.saveRecord({ ...selectedDoc, locked: !selectedDoc.locked });
+        if (!lockPasscode.trim()) {
+          setStatusMessage('Enter a passcode first to lock/unlock with AES-256-GCM');
+          return;
+        }
+        if (!selectedDoc.locked) {
+          const encrypted = await encryptVaultSecret(selectedDoc.base64Data, lockPasscode.trim());
+          await window.vyro.docs.saveRecord({ ...selectedDoc, locked: true, base64Data: encrypted });
+          setStatusMessage('Document encrypted with AES-256-GCM');
+        } else {
+          const plain = await decryptVaultSecret(selectedDoc.base64Data, lockPasscode.trim());
+          await window.vyro.docs.saveRecord({ ...selectedDoc, locked: false, base64Data: plain });
+          setStatusMessage('Document decrypted & unlocked');
+        }
+        setLockPasscode('');
         setDocs(await window.vyro.docs.list());
-        setStatusMessage(selectedDoc.locked ? 'Document unlocked' : 'Document locked in Studio');
       }
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : 'PDF operation failed');
@@ -165,6 +188,50 @@ export const PdfDocsStudio: React.FC<PdfDocsStudioProps> = ({ open, onClose }) =
               <input type="file" accept="image/png,image/jpeg" multiple onChange={handleImgToPdf} className="hidden" />
             </label>
           </div>
+        </div>
+
+        {/* Real Parameter Controls (Signer, Watermark, Split Range, AES-GCM Passcode) */}
+        <div className="chrome-glass rounded-2xl p-3 grid grid-cols-2 gap-2">
+          <input
+            type="text"
+            value={signerText}
+            onChange={(e) => setSignerText(e.target.value)}
+            placeholder="Signer name"
+            className="bg-white/[0.05] border border-white/10 rounded-xl px-2.5 py-1.5 text-[12px] text-white"
+          />
+          <input
+            type="text"
+            value={watermarkText}
+            onChange={(e) => setWatermarkText(e.target.value)}
+            placeholder="Watermark text"
+            className="bg-white/[0.05] border border-white/10 rounded-xl px-2.5 py-1.5 text-[12px] text-white"
+          />
+          <div className="flex items-center gap-1.5">
+            <input
+              type="number"
+              min={1}
+              value={splitFrom}
+              onChange={(e) => setSplitFrom(Math.max(1, Number(e.target.value) || 1))}
+              className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-2.5 py-1.5 text-[12px] text-white tabular-nums"
+              aria-label="Split from page"
+            />
+            <span className="text-[11px] text-white/45">to</span>
+            <input
+              type="number"
+              min={1}
+              value={splitTo}
+              onChange={(e) => setSplitTo(Math.max(1, Number(e.target.value) || 1))}
+              className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-2.5 py-1.5 text-[12px] text-white tabular-nums"
+              aria-label="Split to page"
+            />
+          </div>
+          <input
+            type="password"
+            value={lockPasscode}
+            onChange={(e) => setLockPasscode(e.target.value)}
+            placeholder="AES Lock passcode"
+            className="bg-white/[0.05] border border-white/10 rounded-xl px-2.5 py-1.5 text-[12px] text-white"
+          />
         </div>
 
         {/* 10 Studio Tools */}
@@ -228,17 +295,42 @@ export const PdfDocsStudio: React.FC<PdfDocsStudioProps> = ({ open, onClose }) =
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={async (e) => {
-                    e.stopPropagation();
-                    await window.vyro.docs.deleteRecord(doc.id);
-                    setDocs(await window.vyro.docs.list());
-                  }}
-                  className="text-zinc-400 hover:text-rose-300"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-2">
+                  {!doc.locked && (
+                    <button
+                      type="button"
+                      aria-label={`Export ${doc.name}`}
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        const raw = base64ToUint8(doc.base64Data);
+                        const blob = new Blob([raw.slice().buffer as ArrayBuffer], { type: 'application/pdf' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = doc.name;
+                        a.click();
+                        setTimeout(() => URL.revokeObjectURL(url), 1000);
+                        await window.vyro.downloads.add({ filename: doc.name, url: 'local://pdf', sizeBytes: doc.sizeBytes, progress: 100, state: 'completed' });
+                        setStatusMessage(`Exported ${doc.name}`);
+                      }}
+                      className="text-zinc-400 hover:text-[#3ee6c1]"
+                    >
+                      <Download className="w-4 h-4" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    aria-label={`Delete ${doc.name}`}
+                    onClick={async (e) => {
+                      e.stopPropagation();
+                      await window.vyro.docs.deleteRecord(doc.id);
+                      setDocs(await window.vyro.docs.list());
+                    }}
+                    className="text-zinc-400 hover:text-rose-300"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             ))
           )}

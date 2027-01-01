@@ -17,8 +17,7 @@ const DESKTOP_SDR_CODEC_GUARD = `(() => {
           m.includes('dvhe') ||
           m.includes('dvh1') ||
           m.includes('hev1') ||
-          m.includes('hvc1') ||
-          m.includes('av01')
+          m.includes('hvc1')
         ) {
           return false;
         }

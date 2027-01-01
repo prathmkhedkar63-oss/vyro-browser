@@ -36,6 +36,8 @@ import type {
   VyroSettings,
 } from '../../shared/types';
 import { PlasmaOrb3D } from './VyroLogo';
+import { SiteFavicon } from './SiteFavicon';
+import { SearchEngineSlider } from './SearchEngineSlider';
 
 /* =========================================================
    1. Expanded Omnibox + Search Engine Selector
@@ -50,14 +52,6 @@ interface OmniboxOverlayProps {
   onSubmit: (queryOrUrl: string) => void;
   onClose: () => void;
 }
-
-const ENGINES: Array<{ id: SearchEngineId; label: string }> = [
-  { id: 'duckduckgo', label: 'DuckDuckGo' },
-  { id: 'startpage', label: 'Startpage' },
-  { id: 'brave', label: 'Brave' },
-  { id: 'google', label: 'Google' },
-  { id: 'youtube', label: 'YouTube' },
-];
 
 export const OmniboxOverlay: React.FC<OmniboxOverlayProps> = ({
   open,
@@ -123,21 +117,8 @@ export const OmniboxOverlay: React.FC<OmniboxOverlayProps> = ({
         </button>
       </form>
 
-      {/* Search Engine Selector */}
-      <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-        {ENGINES.map((eng) => (
-          <button
-            key={eng.id}
-            type="button"
-            onClick={() => onChangeEngine(eng.id)}
-            className={`st-action-3d px-3 py-1.5 rounded-full text-[12px] font-medium shrink-0 ${
-              activeEngine === eng.id ? 'chrome-pill-button font-semibold' : 'chrome-glass text-zinc-300'
-            }`}
-          >
-            {eng.label}
-          </button>
-        ))}
-      </div>
+      {/* Sliding Search Engine Selector */}
+      <SearchEngineSlider value={activeEngine} onChange={onChangeEngine} />
 
       {/* Suggestions */}
       <div className="flex-1 overflow-y-auto no-scrollbar flex flex-col gap-1.5">
@@ -164,9 +145,12 @@ export const OmniboxOverlay: React.FC<OmniboxOverlayProps> = ({
             }}
             className="st-action-3d chrome-glass rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 text-left"
           >
-            <div className="min-w-0 flex-1">
-              <p className="text-[13px] font-medium text-white truncate">{sug.title}</p>
-              <p className="text-[11px] text-[#8E8E93] truncate">{sug.url}</p>
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <SiteFavicon url={sug.url} title={sug.title} size={26} />
+              <div className="min-w-0 flex-1">
+                <p className="text-[13px] font-medium text-white truncate">{sug.title}</p>
+                <p className="text-[11px] text-[#8E8E93] truncate">{sug.url}</p>
+              </div>
             </div>
             <span className="text-[10px] uppercase tracking-wider text-zinc-400 shrink-0">{sug.kind}</span>
           </button>
@@ -334,6 +318,16 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({ open, settings, on
           >
             <X className="w-4 h-4" />
           </button>
+        </div>
+
+        {/* Search Engine Slider */}
+        <div className="chrome-glass rounded-2xl p-4 flex flex-col gap-2.5">
+          <span className="text-[11px] uppercase tracking-wider text-[#8E8E93]">Default Search Engine</span>
+          <SearchEngineSlider
+            value={settings.searchEngine}
+            onChange={(engine) => onUpdate({ searchEngine: engine })}
+            compact
+          />
         </div>
 
         {/* Media & Hardware Controls */}

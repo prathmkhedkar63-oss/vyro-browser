@@ -5,14 +5,32 @@ import { buildStreamAdShieldScript } from '../src/engine/streamAdShield';
 
 const wait = () => new Promise((r) => setTimeout(r, 300));
 
+interface JsdomLikeWindow {
+  document: Document;
+  Element: typeof Element;
+  eval: (code: string) => unknown;
+  close: () => void;
+}
+
 function setup(url: string) {
   const dom = new JSDOM('<div id="p" class="jwplayer"><video></video></div>', { url, runScripts: 'outside-only' });
-  const win = dom.window as any;
-  const player = win.document.getElementById('p');
-  const video = win.document.querySelector('video');
-  const media = { duration: 20, currentTime: 1, paused: false, muted: false, playbackRate: 1 };
+  const win = dom.window as unknown as JsdomLikeWindow;
+  const player = win.document.getElementById('p') as HTMLElement;
+  const video = win.document.querySelector('video') as HTMLVideoElement;
+  const media: { duration: number; currentTime: number; paused: boolean; muted: boolean; playbackRate: number } = {
+    duration: 20,
+    currentTime: 1,
+    paused: false,
+    muted: false,
+    playbackRate: 1,
+  };
   for (const key of Object.keys(media) as (keyof typeof media)[]) {
-    Object.defineProperty(video, key, { get: () => media[key], set: (v) => ((media as any)[key] = v) });
+    Object.defineProperty(video, key, {
+      get: () => media[key],
+      set: (v: number | boolean) => {
+        (media as Record<keyof typeof media, number | boolean>)[key] = v;
+      },
+    });
   }
   win.eval(buildStreamAdShieldScript());
   return { dom, player, media };
@@ -65,8 +83,9 @@ describe('stream ad shield', () => {
   });
   it('uses "Skip Ad" wording drawn over the video', async () => {
     const { dom, player, media } = setup('https://stream.example/show');
-    const win = dom.window as any;
-    win.Element.prototype.getBoundingClientRect = () => ({ left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 });
+    const win = dom.window as unknown as JsdomLikeWindow;
+    win.Element.prototype.getBoundingClientRect = () =>
+      ({ x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100, toJSON: () => ({}) });
     player.className = 'player';
     player.insertAdjacentHTML('beforeend', '<span>Skip Ad</span>');
     await wait();

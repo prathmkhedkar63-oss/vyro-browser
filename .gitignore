@@ -1,6 +1,10 @@
 node_modules/
 dist/
 dist-mobile/
+.vyro-snap/
+.vyro-helios/
+.helios/
+.vite/
 dist-electron/
 android/.gradle/
 android/build/

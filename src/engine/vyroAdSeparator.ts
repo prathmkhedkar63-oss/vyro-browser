@@ -600,6 +600,10 @@ export function buildTwinCoreRuntimeScript(): string {
     emptiedRecoveriesLeft: MAX_EMPTIED_RECOVERIES,
     pendingPostAdResume: false,
     postAdReloaded: false,
+    lastContentTimeSec: 0,
+    lastWatchCt: -1,
+    lastWatchAdvanceAt: 0,
+    nudgeCount: 0,
     lastSeekedAdKey: '',
     waitingCount: 0,
     stalledCount: 0,
@@ -782,6 +786,37 @@ export function buildTwinCoreRuntimeScript(): string {
       video.playbackRate = safeSpeed;
       logTransition('HEAL_SPEED', safeSpeed);
     }
+    // Self-healing content watchdog (only runs when on /watch or /shorts & NOT quarantined)
+    const onWatch = location.pathname.indexOf('/watch') === 0 || location.pathname.indexOf('/shorts') === 0;
+    if (!onWatch || state.quarantined || !state.videoId) return;
+    const now = Date.now();
+    const ct = Number(video.currentTime || 0);
+    if (Math.abs(ct - state.lastWatchCt) > 0.05) {
+      state.lastWatchCt = ct;
+      state.lastWatchAdvanceAt = now;
+      return;
+    }
+    if (!state.lastWatchAdvanceAt) {
+      state.lastWatchAdvanceAt = now;
+      return;
+    }
+    const frozenMs = now - state.lastWatchAdvanceAt;
+    const bufEnd = video.buffered && video.buffered.length > 0 ? video.buffered.end(video.buffered.length - 1) : 0;
+    const bufAhead = Math.max(0, bufEnd - ct);
+    // Deadlock Case A: Full buffer present (e.g. stuck at 0:02 with white bar ahead), gently nudge playback once
+    if (!video.paused && video.readyState >= 2 && bufAhead >= 2 && frozenMs >= 2600 && state.nudgeCount < 2) {
+      state.nudgeCount += 1;
+      state.lastWatchAdvanceAt = now;
+      const p = getPlayer();
+      try { if (p && typeof p.playVideo === 'function') p.playVideo(); } catch {}
+      try { video.currentTime = Math.min(bufEnd - 0.5, ct + 0.02); } catch {}
+      video.play().catch(() => {});
+      logTransition('WATCHDOG_NUDGE', ct.toFixed(2) + '@' + bufAhead.toFixed(1));
+    } else if (!video.paused && video.readyState === 0 && bufAhead < 0.3 && frozenMs >= 4200 && !state.postAdReloaded) {
+      // Deadlock Case B: Empty buffer SABR holdback >4.2s, trigger single timestamp-preserving reload
+      state.lastWatchAdvanceAt = now;
+      triggerPostAdReload('watchdog-sabr');
+    }
   }
 
   function clickOfficialSkipButtons(player, allowTextFallback = false) {
@@ -867,6 +902,38 @@ export function buildTwinCoreRuntimeScript(): string {
     }, 0);
   }
 
+  function parseUrlStartSeconds() {
+    try {
+      const t = new URLSearchParams(location.search).get('t') || '';
+      if (!t) return 0;
+      if (/^\\d+$/.test(t)) return Number(t);
+      let total = 0;
+      const h = t.match(/(\\d+)h/); if (h) total += Number(h[1]) * 3600;
+      const m = t.match(/(\\d+)m/); if (m) total += Number(m[1]) * 60;
+      const s = t.match(/(\\d+)s/); if (s) total += Number(s[1]);
+      return total;
+    } catch {
+      return 0;
+    }
+  }
+
+  function triggerPostAdReload(reason) {
+    if (state.postAdReloaded || !state.videoId) return false;
+    const player = getPlayer();
+    if (!player || typeof player.loadVideoById !== 'function') return false;
+    state.postAdReloaded = true;
+    const resumeAt = state.lastContentTimeSec > 3
+      ? Math.floor(state.lastContentTimeSec)
+      : parseUrlStartSeconds();
+    try {
+      player.loadVideoById(state.videoId, resumeAt);
+      logTransition('POST_AD_RELOAD', reason + ':' + state.videoId + '@' + resumeAt);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   const POST_AD_RESUME_DELAYS = [0, 120, 260, 450, 700, 1000, 1400, 1900];
 
   function resumeContentIfStalled(attempt = 0, vidSnapshot = state.videoId) {
@@ -879,9 +946,14 @@ export function buildTwinCoreRuntimeScript(): string {
       }
       return;
     }
-    if (!video.paused && video.currentTime > 0.2) {
+    if (!video.paused && video.currentTime > 0.25 && video.readyState >= 3) {
       state.pendingPostAdResume = false;
       return;
+    }
+    // If YouTube's SABR backoff still stalls chunk 1 ~700ms after EXIT_AD (even if ad's last frame
+    // momentarily held readyState === 2), rescue playback once without resetting mid-roll / ?t= links.
+    if (attempt >= 3 && !state.postAdReloaded && video.readyState < 3 && video.currentTime < 1.5) {
+      triggerPostAdReload('stall-rescue');
     }
     if (video.paused) {
       try {
@@ -910,6 +982,10 @@ export function buildTwinCoreRuntimeScript(): string {
     state.emptiedRecoveriesLeft = MAX_EMPTIED_RECOVERIES;
     state.pendingPostAdResume = false;
     state.postAdReloaded = false;
+    state.lastContentTimeSec = 0;
+    state.lastWatchCt = -1;
+    state.lastWatchAdvanceAt = 0;
+    state.nudgeCount = 0;
     state.lastSeekedAdKey = '';
     state.waitingCount = 0;
     state.stalledCount = 0;
@@ -1025,25 +1101,18 @@ export function buildTwinCoreRuntimeScript(): string {
             state.pendingPostAdResume = true;
             removeLegacyCurtains();
             logTransition('EXIT_AD', 'ms=' + state.lastAdDurationMs);
-            // Bypass YouTube's ~5.8s post-ad SABR chunk-1 holdback (proven 5840ms -> 170ms on Tum Kya Mile).
-            // Guarded strictly to once per videoId when readyState < 2 so it can never loop.
-            if (
-              !state.postAdReloaded &&
-              state.videoId &&
-              video.readyState < 2 &&
-              player &&
-              typeof player.loadVideoById === 'function'
-            ) {
-              state.postAdReloaded = true;
-              try {
-                player.loadVideoById(state.videoId, 0);
-                logTransition('POST_AD_RELOAD', state.videoId);
-              } catch {}
+            // Bypass YouTube's ~5.8s post-ad SABR chunk-1 holdback (preserves mid-roll & ?t= timestamps).
+            // Guarded strictly to once per videoId so it can never loop.
+            if (video.readyState < 2 || video.currentTime < 0.05) {
+              triggerPostAdReload('exit-ad');
             }
             resumeContentIfStalled(0, state.videoId);
           }
         } else {
           state.trackKind = 'CONTENT';
+          if (video.currentTime > 1 && video.readyState >= 2) {
+            state.lastContentTimeSec = video.currentTime;
+          }
           if (
             video.readyState >= 2 &&
             video.paused &&
@@ -1278,6 +1347,25 @@ export function buildTwinCoreRuntimeScript(): string {
       evaluateTwinCore(true);
       return this.getTelemetry();
     },
+    resetClean() {
+      const v = getMainVideo();
+      const resumeAt = v && v.currentTime > 1 ? Math.floor(v.currentTime) : parseUrlStartSeconds();
+      state.postAdReloaded = false;
+      state.nudgeCount = 0;
+      state.quarantined = false;
+      state.pendingPostAdResume = true;
+      state.lastWatchAdvanceAt = Date.now();
+      const p = getPlayer();
+      if (state.videoId && p && typeof p.loadVideoById === 'function') {
+        try {
+          p.loadVideoById(state.videoId, resumeAt);
+          logTransition('MANUAL_RESET_CLEAN', state.videoId + '@' + resumeAt);
+          return this.getTelemetry();
+        } catch {}
+      }
+      if (v) { v.play().catch(() => {}); }
+      return this.getTelemetry();
+    },
   };
 
   window.__vyroExecYouTube = (cmd) => {
@@ -1336,6 +1424,11 @@ export function buildTwinCoreRuntimeScript(): string {
       }
       case 'prev':
         history.back();
+        break;
+      case 'resetStream':
+        if (window.__vyroTwinCore && typeof window.__vyroTwinCore.resetClean === 'function') {
+          window.__vyroTwinCore.resetClean();
+        }
         break;
       default:
         break;

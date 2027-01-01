@@ -164,6 +164,18 @@ export const YouTubeDJDeck: React.FC<YouTubeDJDeckProps> = ({
               <Repeat className="w-4 h-4" />
             </button>
           </div>
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
+            <span className="text-[11px] text-[#8E8E93] tabular-nums">
+              TwinCore · {media.speed}x · {media.eq.toUpperCase()} · {media.stealth144p ? '144p Audio' : 'Auto HD'}
+            </span>
+            <button
+              type="button"
+              onClick={() => onExec({ type: 'resetStream' })}
+              className="st-action-3d px-2.5 py-1 rounded-full bg-white/[0.08] border border-white/15 text-[11px] font-semibold text-cyan-200 hover:bg-white/[0.14]"
+            >
+              Fix Stream
+            </button>
+          </div>
         </div>
 
         {/* Speed, EQ, Loudness & Sleep Timer */}
