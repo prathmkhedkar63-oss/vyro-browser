@@ -60,3 +60,50 @@ html, body { background: var(--bg, #000); }
 .vyro-root .fixed.inset-0.z-40 .chrome-glass > span.truncate { white-space: normal; overflow: visible; }
 
 .vyro-root .text-cyan-200 { color: var(--mint, #3ee6c1) !important; }
+
+/* VYRO 1.4.1 — refined prism surfaces and mobile home hierarchy */
+.vyro-root {
+  --vyro-prism-line: linear-gradient(110deg, rgba(165,243,252,.48), rgba(221,214,254,.34) 34%, rgba(251,207,232,.34) 68%, rgba(187,247,208,.38));
+  background-color: #020204 !important;
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgba(116, 92, 174, .14), transparent 38%),
+    radial-gradient(ellipse at 0% 48%, rgba(62, 230, 193, .09), transparent 34%),
+    radial-gradient(ellipse at 100% 82%, rgba(130, 112, 230, .10), transparent 38%) !important;
+}
+.vyro-root main { scrollbar-width: none; }
+.vyro-root main::-webkit-scrollbar { display: none; }
+.vyro-root main > div.max-w-md { gap: 1.15rem; padding-top: .55rem; }
+.vyro-root main section[aria-label="Pinned Sites"] > div:first-child { margin-bottom: .85rem; }
+.vyro-root main section[aria-label="Pinned Sites"] .grid > button { gap: .55rem; }
+.vyro-root main section[aria-label="Pinned Sites"] .grid > button > span:first-child {
+  width: 62px; height: 62px; border-radius: 21px;
+  background: linear-gradient(145deg, rgba(255,255,255,.105), rgba(255,255,255,.035)) !important;
+  border-color: rgba(255,255,255,.13) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.16), 0 12px 28px rgba(0,0,0,.24) !important;
+}
+.vyro-root main section[aria-label="Pinned Sites"] .grid > button > span:first-child > span {
+  border-radius: 14px; box-shadow: 0 5px 16px rgba(0,0,0,.28);
+}
+.vyro-root main > div.max-w-md > button.chrome-glass {
+  min-height: 54px; padding-inline: 17px;
+  background: linear-gradient(115deg, rgba(255,255,255,.105), rgba(255,255,255,.045) 52%, rgba(165,243,252,.055)) !important;
+  border-color: rgba(255,255,255,.17) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.13), 0 12px 30px rgba(0,0,0,.24) !important;
+}
+.vyro-root main section.chrome-glass-prism.rounded-\[26px\] {
+  background: linear-gradient(145deg, rgba(35,37,48,.78), rgba(13,14,20,.72) 58%, rgba(27,22,38,.76)) !important;
+  border-color: rgba(255,255,255,.17) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 18px 44px rgba(0,0,0,.34) !important;
+}
+.vyro-root .chrome-glass { box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 10px 28px rgba(0,0,0,.2) !important; }
+.vyro-root footer > div { border-color: rgba(255,255,255,.12) !important; }
+.vyro-root footer .chrome-glass-prism { background: linear-gradient(145deg, rgba(38,40,50,.84), rgba(12,13,18,.88)) !important; }
+.vyro-root button { touch-action: manipulation; }
+.vyro-root button:focus-visible, .vyro-root input:focus-visible { outline-color: #b8f5eb; }
+@media (max-width: 380px) {
+  .vyro-root main section[aria-label="Pinned Sites"] .grid > button > span:first-child { width: 56px; height: 56px; border-radius: 18px; }
+  .vyro-root main > div.max-w-md { gap: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vyro-root main section[aria-label="Pinned Sites"] .grid > button > span:first-child { transition: none !important; }
+}

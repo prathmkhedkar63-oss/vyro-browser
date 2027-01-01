@@ -1,7 +1,7 @@
 {
   "name": "vyro-browser",
-  "version": "1.4.0",
-  "description": "VYRO — Privacy-First Prismatic Chrome Desktop & Mobile Browser",
+  "version": "1.4.1",
+  "description": "VYRO \u2014 Privacy-First Prismatic Chrome Desktop & Mobile Browser",
   "private": true,
   "main": "dist-electron/electron/main.js",
   "scripts": {
