@@ -48,7 +48,7 @@ export const FloatingHeadphonesPill: React.FC<FloatingHeadphonesPillProps> = ({
       onPointerLeave={() => {
         if (holdTimer.current) window.clearTimeout(holdTimer.current);
       }}
-      title="Tap: DJ Deck Â· Long-press: Stealth 144p Curtain"
+      title="Tap: DJ Deck · Long-press: Stealth 144p Curtain"
       aria-label="Floating Headphones Pill"
       className="st-action-3d chrome-glass chrome-glass-prism fixed right-3 bottom-24 z-30 px-3 py-2 rounded-full flex items-center gap-2 shadow-2xl"
     >
@@ -101,7 +101,7 @@ export const StealthCurtain: React.FC<StealthCurtainProps> = ({ active, trackTit
       role="dialog"
       aria-label="Stealth Curtain 144p OLED Blackout"
     >
-      <p className="text-[11px] uppercase tracking-[0.22em] text-zinc-500">Stealth Curtain Â· 144p Battery Saver</p>
+      <p className="text-[11px] uppercase tracking-[0.22em] text-zinc-500">Stealth Curtain · 144p Battery Saver</p>
       <p className="text-[14px] text-zinc-300 mt-2 text-center max-w-xs truncate">{trackTitle}</p>
 
       <button
@@ -142,7 +142,7 @@ export const PocketGuardOverlay: React.FC<PocketGuardProps> = ({ active, trackTi
     >
       <Lock className="w-8 h-8 text-cyan-200 mb-3" />
       <h2 className="font-display text-[18px] font-semibold text-white">Pocket Guard Active</h2>
-      <p className="text-[12px] text-[#8E8E93] mt-1">{trackTitle} Â· Audio-Only Touch Lock</p>
+      <p className="text-[12px] text-[#8E8E93] mt-1">{trackTitle} · Audio-Only Touch Lock</p>
       <div className="w-full max-w-xs mt-8 chrome-glass rounded-full p-2 flex items-center gap-3">
         <Unlock className="w-4 h-4 text-cyan-200 ml-2 shrink-0" />
         <input

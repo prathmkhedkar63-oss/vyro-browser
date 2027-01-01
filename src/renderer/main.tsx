@@ -4,6 +4,10 @@ import '../global.d';
 import { initVyroBridge } from '../bridge/vyroBridge';
 import { applyVyroThemeTokens } from '../engine/vyroControlApi';
 import './styles/iosLiquidGlass.css';
+import './styles/amoled.css';
+import { applyTheme } from '../engine/controlApi';
+
+applyTheme();
 import { App } from './App';
 
 initVyroBridge();

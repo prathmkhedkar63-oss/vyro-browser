@@ -68,7 +68,7 @@ const VyroWebViewNative = Capacitor.isNativePlatform()
   : null;
 
 const STORAGE_KEY = 'vyro_browser_local_state_v1';
-const APP_VERSION = '1.3.1';
+const APP_VERSION = '1.4.0';
 
 interface LocalState {
   tabs: TabItem[];

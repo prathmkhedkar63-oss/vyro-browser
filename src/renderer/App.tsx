@@ -1,3 +1,4 @@
+import { runCommand } from '../engine/controlApi';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -338,6 +339,18 @@ export const App: React.FC = () => {
   }, []);
 
   const handleNavigate = useCallback(async (queryOrUrl: string) => {
+    if (queryOrUrl.trim().startsWith('>')) {
+      try {
+        setToast(await runCommand(queryOrUrl));
+        setSettings(await window.vyro.settings.get());
+        setTabs(await window.vyro.tabs.list());
+        setActiveTabId(await window.vyro.tabs.getActiveId());
+      } catch (error) {
+        setToast(error instanceof Error ? error.message : 'Command failed');
+      }
+      setTimeout(() => setToast(null), 2500);
+      return;
+    }
     const updated = await window.vyro.tabs.navigate(queryOrUrl);
     if (updated) {
       setTabs(await window.vyro.tabs.list());
@@ -392,7 +405,7 @@ export const App: React.FC = () => {
     [activeTab, showToast],
   );
 
-  const rootClasses = `h-screen w-screen flex flex-col bg-[#030305] text-[#FAFAFA] overflow-hidden relative ${
+  const rootClasses = `vyro-root h-screen w-screen flex flex-col bg-[#030305] text-[#FAFAFA] overflow-hidden relative ${
     settings.reducedMotionOverride === 'reduce' ? 'vyro-reduced-motion' : ''
   }`;
 
@@ -842,13 +855,13 @@ export const App: React.FC = () => {
         ) : (
           <nav
             aria-label="Browser Navigation Dock"
-            className="w-full max-w-2xl h-[50px] chrome-glass chrome-glass-prism rounded-full px-3.5 flex items-center justify-between shadow-2xl"
+            className="w-full max-w-2xl h-[54px] chrome-glass chrome-glass-prism rounded-full px-2 flex items-center justify-between shadow-2xl"
           >
             <button
               type="button"
               onClick={() => window.vyro.tabs.goBack()}
               aria-label="Back"
-              className="st-action-3d p-1.5 text-zinc-300 hover:text-white"
+              className="st-action-3d p-2.5 text-zinc-300 hover:text-white"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
@@ -856,19 +869,20 @@ export const App: React.FC = () => {
               type="button"
               onClick={() => window.vyro.tabs.goForward()}
               aria-label="Forward"
-              className="st-action-3d p-1.5 text-zinc-300 hover:text-white"
+              className="st-action-3d p-2.5 text-zinc-300 hover:text-white"
             >
               <ArrowRight className="w-4 h-4" />
             </button>
-            {!isHome && (
-              <button
-                type="button"
-                onClick={() => setOmniboxOpen(true)}
-                className="flex-1 mx-1.5 py-1.5 px-3 rounded-full bg-white/10 text-[12px] text-zinc-100 truncate text-center"
-              >
-                {currentDomain}
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setOmniboxOpen(true)}
+              aria-label="Search or enter address"
+              className="flex-1 min-w-0 mx-1 h-10 px-3 rounded-full bg-white/10 border border-white/10 text-[13px] text-zinc-100 flex items-center justify-center gap-1.5"
+            >
+              {isHome ? <Search className="w-3.5 h-3.5 shrink-0 text-zinc-400" /> : <Lock className="w-3 h-3 shrink-0 text-[#3ee6c1]" />}
+              <span className="truncate">{isHome ? 'Search' : currentDomain}</span>
+            </button>
+            {isHome && (
             <button
               type="button"
               onClick={async () => {
@@ -881,11 +895,12 @@ export const App: React.FC = () => {
             >
               <Plus className="w-4 h-4" />
             </button>
+            )}
             <button
               type="button"
               onClick={() => setDjOpen(true)}
               aria-label="YouTube DJ Deck"
-              className="st-action-3d p-1.5 text-cyan-200"
+              className="st-action-3d p-2.5 text-cyan-200"
             >
               <Headphones className="w-4 h-4" />
             </button>
@@ -902,7 +917,7 @@ export const App: React.FC = () => {
               type="button"
               onClick={() => setMenuOpen(true)}
               aria-label="Open Tool Center"
-              className="st-action-3d p-1.5 text-zinc-300 hover:text-white"
+              className="st-action-3d p-2.5 text-zinc-300 hover:text-white"
             >
               <MoreHorizontal className="w-4 h-4" />
             </button>
@@ -911,7 +926,7 @@ export const App: React.FC = () => {
                 type="button"
                 onClick={() => setDockCompact(true)}
                 aria-label="Minimize bar to full-screen"
-                className="st-action-3d p-1.5 text-zinc-400 hover:text-white"
+                className="st-action-3d p-2.5 text-zinc-400 hover:text-white"
               >
                 <ChevronDown className="w-4 h-4" />
               </button>

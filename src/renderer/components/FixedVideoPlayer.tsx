@@ -13,7 +13,7 @@ export const FixedVideoPlayer: React.FC<FixedVideoPlayerProps> = ({ open, onClos
   const [srcUrl, setSrcUrl] = useState(
     'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
   );
-  const [title, setTitle] = useState('Stream Preview â€” Local & HTML5');
+  const [title, setTitle] = useState('Stream Preview — Local & HTML5');
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -99,7 +99,7 @@ export const FixedVideoPlayer: React.FC<FixedVideoPlayerProps> = ({ open, onClos
         />
         {subtitlesOn && (
           <div className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-md bg-black/75 text-[12px] text-white whitespace-nowrap pointer-events-none">
-            VYRO Hardware-Accelerated HTML5 Stream Â· Ad-Free
+            VYRO Hardware-Accelerated HTML5 Stream · Ad-Free
           </div>
         )}
       </div>

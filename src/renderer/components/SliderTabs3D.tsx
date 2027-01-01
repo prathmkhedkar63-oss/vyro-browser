@@ -31,6 +31,7 @@ export const SliderTabs3D: React.FC<SliderTabs3DProps> = ({
   const [scrollIndex, setScrollIndex] = useState(0);
   const [dragState, setDragState] = useState<{ tabId: string; startY: number; deltaY: number } | null>(null);
   const sliderRef = useRef<HTMLDivElement | null>(null);
+  const closingRef = useRef(false);
 
   if (!open) return null;
 
@@ -42,12 +43,33 @@ export const SliderTabs3D: React.FC<SliderTabs3DProps> = ({
     setScrollIndex(Math.max(0, Math.min(tabs.length - 1, idx)));
   };
 
+  // Fly the card up, then close. Falls back to an instant close without animation support.
+  const closeTab = (tabId: string, from: Element | null, startY = 0) => {
+    const card = from?.closest('[data-tab-card]') as HTMLElement | null;
+    const done = () => {
+      closingRef.current = false;
+      setDragState(null);
+      onCloseTab(tabId);
+    };
+    if (closingRef.current) return;
+    if (!card?.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return done();
+    closingRef.current = true;
+    const exit = card.animate(
+      [{ translate: '0 0', opacity: 1, scale: '1' }, { translate: `0 ${-420 - startY}px`, opacity: 0, scale: '0.82' }],
+      { duration: 240, easing: 'cubic-bezier(0.4, 0, 0.8, 0.4)', fill: 'forwards' }
+    );
+    exit.onfinish = () => {
+      done();
+      requestAnimationFrame(() => exit.cancel());
+    };
+  };
+
   const handlePointerDown = (tabId: string, clientY: number) => {
     setDragState({ tabId, startY: clientY, deltaY: 0 });
   };
 
   const handlePointerMove = (clientY: number) => {
-    if (!dragState) return;
+    if (!dragState || closingRef.current) return;
     const deltaY = Math.min(0, clientY - dragState.startY);
     setDragState({ ...dragState, deltaY });
   };
@@ -55,7 +77,9 @@ export const SliderTabs3D: React.FC<SliderTabs3DProps> = ({
   const handlePointerUp = () => {
     if (!dragState) return;
     if (dragState.deltaY < -95) {
-      onCloseTab(dragState.tabId);
+      const card = sliderRef.current?.querySelector(`[data-tab-card="${dragState.tabId}"]`) ?? null;
+      closeTab(dragState.tabId, card, dragState.deltaY);
+      return;
     }
     setDragState(null);
   };
@@ -73,8 +97,8 @@ export const SliderTabs3D: React.FC<SliderTabs3DProps> = ({
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <span className="font-display text-[17px] font-bold tracking-[0.2em] text-white">VYRO</span>
-            <span className="text-[12px] text-[#8E8E93] tabular-nums">{tabs.length} Open Tabs</span>
+            <span className="font-display text-[17px] font-bold tracking-[0.2em] text-white max-[420px]:hidden">VYRO</span>
+            <span className="text-[12px] text-[#8E8E93] tabular-nums whitespace-nowrap">{tabs.length} Open {tabs.length === 1 ? 'Tab' : 'Tabs'}</span>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -162,11 +186,13 @@ export const SliderTabs3D: React.FC<SliderTabs3DProps> = ({
                 <div
                   key={tab.id}
                   onPointerDown={(e) => handlePointerDown(tab.id, e.clientY)}
+                  data-tab-card={tab.id}
                   onClick={() => {
                     if (!isSwiping) onSelectTab(tab.id);
                   }}
                   className="snap-center shrink-0 w-[256px] h-[360px] rounded-[22px] chrome-glass chrome-glass-prism flex flex-col justify-between overflow-hidden cursor-pointer select-none transition-transform duration-200"
                   style={{
+                    touchAction: 'pan-x',
                     transform: `translateY(${deltaY}px) rotateY(${rotateY}deg) translateZ(${translateZ}px) scale(${scale})`,
                     opacity: isReadyToClose ? 0.55 : opacity,
                   }}
@@ -200,7 +226,7 @@ export const SliderTabs3D: React.FC<SliderTabs3DProps> = ({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onCloseTab(tab.id);
+                          closeTab(tab.id, e.currentTarget);
                         }}
                         aria-label={`Close ${tab.title}`}
                         className="w-6 h-6 rounded-full bg-white/10 flex items-center justify-center text-zinc-300 hover:text-white shrink-0"
@@ -215,7 +241,7 @@ export const SliderTabs3D: React.FC<SliderTabs3DProps> = ({
                         {tab.title}
                       </h3>
                       <p className="text-[12px] text-zinc-400 mt-1.5">
-                        {tab.previewSummary || (tab.isPrivate ? 'Isolated Ephemeral Session' : 'Shield Active Â· DoH')}
+                        {tab.previewSummary || (tab.isPrivate ? 'Isolated Ephemeral Session' : 'Shield Active · DoH')}
                       </p>
                     </div>
 
@@ -252,6 +278,7 @@ export const SliderTabs3D: React.FC<SliderTabs3DProps> = ({
           {tabs.map((tab) => (
             <div
               key={tab.id}
+              data-tab-card={tab.id}
               onClick={() => onSelectTab(tab.id)}
               className={`st-action-3d rounded-2xl chrome-glass chrome-glass-prism p-3.5 h-[168px] flex flex-col justify-between cursor-pointer ${
                 tab.id === activeTabId ? 'ring-1 ring-cyan-200/60' : ''
@@ -266,7 +293,7 @@ export const SliderTabs3D: React.FC<SliderTabs3DProps> = ({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onCloseTab(tab.id);
+                    closeTab(tab.id, e.currentTarget);
                   }}
                   aria-label={`Close ${tab.title}`}
                   className="w-5 h-5 rounded-full bg-white/10 flex items-center justify-center text-zinc-300"

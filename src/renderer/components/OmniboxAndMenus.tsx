@@ -382,7 +382,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({ open, settings, on
 
         {/* Appearance & Reduced Motion */}
         <div className="chrome-glass rounded-2xl p-4 flex flex-col gap-2.5">
-          <span className="text-[11px] uppercase tracking-wider text-[#8E8E93]">Appearance Â· Apple iOS Liquid Glass</span>
+          <span className="text-[11px] uppercase tracking-wider text-[#8E8E93]">Appearance · Apple iOS Liquid Glass</span>
           <div className="grid grid-cols-3 gap-2">
             {(['system', 'motion', 'reduce'] as const).map((opt) => (
               <button
@@ -404,7 +404,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({ open, settings, on
           <div className="flex items-center justify-between">
             <div>
               <span className="text-[13px] font-semibold text-white">In-App Updates</span>
-              <p className="text-[11px] text-[#8E8E93]">GitHub Releases API Â· Semantic Checksum</p>
+              <p className="text-[11px] text-[#8E8E93]">GitHub Releases API · Semantic Checksum</p>
             </div>
             <button
               type="button"

@@ -37,7 +37,7 @@ export const PdfDocsStudio: React.FC<PdfDocsStudioProps> = ({ open, onClose }) =
   const [docs, setDocs] = useState<PdfDocRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [darkModePreview, setDarkModePreview] = useState(true);
-  const [statusMessage, setStatusMessage] = useState('Ready â€” Select or import a PDF');
+  const [statusMessage, setStatusMessage] = useState('Ready — Select or import a PDF');
 
   useEffect(() => {
     if (!open || !window.vyro) return;
@@ -63,7 +63,7 @@ export const PdfDocsStudio: React.FC<PdfDocsStudioProps> = ({ open, onClose }) =
     const updated = await window.vyro.docs.list();
     setDocs(updated);
     setSelectedId(rec.id);
-    setStatusMessage(`${name} saved (${pageCount} pg Â· ${(bytes.length / 1024).toFixed(1)} KB)`);
+    setStatusMessage(`${name} saved (${pageCount} pg · ${(bytes.length / 1024).toFixed(1)} KB)`);
   };
 
   const handleImportPdf = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -117,7 +117,7 @@ export const PdfDocsStudio: React.FC<PdfDocsStudioProps> = ({ open, onClose }) =
         const out = await signPdf(bytes, 'VYRO Verified Signer');
         await savePdfBytes(`Signed-${name}`, out.bytes, out.pageCount);
       } else if (tool === 'watermark') {
-        const out = await watermarkPdf(bytes, 'CONFIDENTIAL Â· VYRO');
+        const out = await watermarkPdf(bytes, 'CONFIDENTIAL · VYRO');
         await savePdfBytes(`Watermarked-${name}`, out.bytes, out.pageCount);
       } else if (tool === 'scrub') {
         const out = await scrubPdfMetadata(bytes);
@@ -224,7 +224,7 @@ export const PdfDocsStudio: React.FC<PdfDocsStudioProps> = ({ open, onClose }) =
                   <div className="min-w-0">
                     <p className="text-[13px] font-medium text-white truncate">{doc.name}</p>
                     <p className="text-[11px] text-[#8E8E93] tabular-nums">
-                      {doc.pageCount} pg Â· {(doc.sizeBytes / 1024).toFixed(1)} KB {doc.locked ? 'Â· Locked' : ''}
+                      {doc.pageCount} pg · {(doc.sizeBytes / 1024).toFixed(1)} KB {doc.locked ? '· Locked' : ''}
                     </p>
                   </div>
                 </div>

@@ -275,7 +275,7 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
                 <div className="min-w-0">
                   <p className="text-[13px] font-medium text-white truncate">{dl.filename}</p>
                   <p className="text-[11px] text-[#8E8E93] tabular-nums">
-                    {(dl.sizeBytes / 1024).toFixed(0)} KB Â· {dl.state}
+                    {(dl.sizeBytes / 1024).toFixed(0)} KB · {dl.state}
                   </p>
                 </div>
                 <button
@@ -351,7 +351,7 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
                 <div className="flex items-center justify-between">
                   <span className="text-[12px] text-emerald-300 font-semibold flex items-center gap-1.5">
                     <Unlock className="w-4 h-4" />
-                    <span>Vault Unlocked Â· AES-256-GCM</span>
+                    <span>Vault Unlocked · AES-256-GCM</span>
                   </span>
                   <button
                     type="button"
@@ -396,7 +396,7 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
                     <div className="min-w-0 flex-1">
                       <p className="text-[13px] font-medium text-white truncate">{item.label}</p>
                       <p className="text-[11px] text-[#8E8E93] truncate">
-                        {decryptedMap[item.id] ? decryptedMap[item.id] : 'â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢'}
+                        {decryptedMap[item.id] ? decryptedMap[item.id] : '••••••••••••••••••••'}
                       </p>
                     </div>
                     <button

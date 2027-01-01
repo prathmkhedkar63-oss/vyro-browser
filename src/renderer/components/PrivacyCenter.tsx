@@ -224,7 +224,7 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
                 <div className="bg-white/[0.04] rounded-xl p-2.5">
                   <span className="text-[#8E8E93] block text-[11px]">Auto-Skip Latency</span>
                   <span className="text-white font-semibold tabular-nums">
-                    {diagnostics?.lastSkipLatencyMs ?? 6} ms Â· 0 Popups
+                    {diagnostics?.lastSkipLatencyMs ?? 6} ms · 0 Popups
                   </span>
                 </div>
                 <div className="bg-white/[0.04] rounded-xl p-2.5">

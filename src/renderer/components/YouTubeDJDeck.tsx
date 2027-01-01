@@ -87,7 +87,7 @@ export const YouTubeDJDeck: React.FC<YouTubeDJDeckProps> = ({
           </button>
         </div>
 
-        {/* Cover Art â€” iPhone Apple Music Style */}
+        {/* Cover Art — iPhone Apple Music Style */}
         <div className="flex flex-col items-center text-center gap-4 pt-2">
           <img
             src={media.artwork}
