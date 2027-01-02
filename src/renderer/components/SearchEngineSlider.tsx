@@ -16,7 +16,7 @@ interface SearchEngineSliderProps {
 }
 
 /**
- * Silky sliding segmented pill selector for switching the active search engine.
+ * Flat monochrome segmented selector for the active search engine.
  */
 export const SearchEngineSlider: React.FC<SearchEngineSliderProps> = ({ value, onChange, compact = false }) => {
   const activeIdx = Math.max(
@@ -29,16 +29,15 @@ export const SearchEngineSlider: React.FC<SearchEngineSliderProps> = ({ value, o
     <div
       role="radiogroup"
       aria-label="Search Engine Selector"
-      className={`relative grid chrome-glass rounded-full p-1 select-none ${compact ? 'h-9' : 'h-10'}`}
+      className={`relative grid rounded-lg bg-[#111114] border border-white/10 p-0.5 select-none ${compact ? 'h-8' : 'h-9'}`}
       style={{ gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` }}
     >
-      {/* Animated sliding thumb */}
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute top-1 bottom-1 rounded-full bg-white text-black shadow-[0_2px_10px_rgba(255,255,255,0.28)] transition-transform duration-250 ease-out"
+        className="pointer-events-none absolute top-0.5 bottom-0.5 rounded-md bg-zinc-100 transition-transform duration-150 ease-out"
         style={{
-          left: '4px',
-          width: `calc((100% - 8px) / ${count})`,
+          left: '2px',
+          width: `calc((100% - 4px) / ${count})`,
           transform: `translateX(${activeIdx * 100}%)`,
         }}
       />
@@ -51,9 +50,9 @@ export const SearchEngineSlider: React.FC<SearchEngineSliderProps> = ({ value, o
             role="radio"
             aria-checked={selected}
             onClick={() => onChange(eng.id)}
-            className={`relative z-10 rounded-full flex items-center justify-center font-semibold transition-colors ${
-              compact ? 'text-[10.5px]' : 'text-[11.5px]'
-            } ${selected ? 'text-[#050507]' : 'text-white/65 hover:text-white'}`}
+            className={`relative z-10 rounded-md flex items-center justify-center vx-mono font-medium transition-colors ${
+              compact ? 'text-[10.5px]' : 'text-[11px]'
+            } ${selected ? 'text-[#09090b]' : 'text-zinc-400 hover:text-zinc-100'}`}
           >
             {compact ? eng.short : eng.label}
           </button>

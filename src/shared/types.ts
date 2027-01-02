@@ -314,6 +314,9 @@ export interface VyroAPI {
     closeWindow?: () => Promise<void>;
     setOverlaysOpen?: (open: boolean) => Promise<void>;
     setViewportInsets?: (insets: { top: number; bottom: number; viewportHeight?: number }) => Promise<void>;
+    getAgentStatus?: () => Promise<{ enabled: boolean; paused: boolean; recentCount: number; lastActionLabel: string }>;
+    setAgentPaused?: (paused: boolean) => Promise<{ enabled: boolean; paused: boolean; recentCount: number; lastActionLabel: string }>;
+    onAgentStatus?: (callback: (status: { enabled: boolean; paused: boolean; recentCount: number; lastActionLabel: string }) => void) => () => void;
     onBundleUpdated?: (callback: (payload: { stale: boolean }) => void) => () => void;
     onWebviewScroll?: (callback: (direction: 'up' | 'down') => void) => () => void;
     onChromeAction?: (callback: (action: string) => void) => () => void;

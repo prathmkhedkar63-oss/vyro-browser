@@ -31,6 +31,8 @@ import { buildStreamAdShieldScript } from '../src/engine/streamAdShield';
 import { checkGitHubLatestRelease } from '../src/engine/updater';
 import { hashPasscode } from '../src/engine/vaultCrypto';
 import { VyroDiskStore } from './store';
+import { getAgentStatus, setAgentPaused, startAgentServer, stopAgentServer } from './agentServer';
+import { buildActScript, buildExtractScript, buildObserveScript } from './pageAgent';
 import {
   clampLoudness,
   clampPlaybackSpeed,
@@ -758,6 +760,9 @@ function registerIpcHandlers(): void {
     overlaysOpen = Boolean(open);
     layoutActiveViews();
   });
+
+  handle('vyro:agent:getStatus', () => getAgentStatus());
+  handle('vyro:agent:setPaused', (_e, nextPaused: boolean) => setAgentPaused(Boolean(nextPaused)));
   ipcMain.handle('vyro:ui:setViewportInsets', (event, insets: { top: number; bottom: number }) => {
     assertTrustedIpc(event);
     if (Number.isFinite(insets?.top)) measuredTopInset = insets.top;
@@ -1393,6 +1398,196 @@ app.whenReady().then(() => {
 
   registerIpcHandlers();
   createWindow();
+
+  const getActiveView = () => tabViews.get(activeTabId ?? '') ?? null;
+  void startAgentServer({
+    onStatusChange: (st) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('vyro:agent-status', st);
+      }
+    },
+    async runBrowserAction(action, params) {
+      switch (action) {
+        case 'tabs.list': return tabs;
+        case 'tabs.getActiveId': return activeTabId;
+        case 'tabs.create': {
+          const tab = createTabRecord(String(params.url ?? 'vyro://home'), Boolean(params.isPrivate));
+          tabs.push(tab);
+          if (params.activate !== false) activeTabId = tab.id;
+          if (!tab.url.startsWith('vyro://')) {
+            const v = ensureTabWebView(tab);
+            v.webContents.loadURL(tab.url).catch(() => {});
+          }
+          layoutActiveViews(); broadcastState();
+          return tab;
+        }
+        case 'tabs.navigate': {
+          const target = tabs.find((t) => t.id === (String(params.tabId ?? '') || activeTabId));
+          if (!target) return null;
+          const nextUrl = normalizeBrowserUrl(String(params.url ?? ''), store.data.settings.searchEngine);
+          if (!isSafeNavigableUrl(nextUrl)) throw new Error('Blocked unsafe URL');
+          target.url = nextUrl;
+          target.gradient = computeTabGradient(nextUrl);
+          if (!nextUrl.startsWith('vyro://')) {
+            target.title = extractDomain(nextUrl);
+            const v = ensureTabWebView(target);
+            v.webContents.loadURL(nextUrl).catch(() => {});
+          }
+          layoutActiveViews(); broadcastState();
+          return target;
+        }
+        case 'tabs.switch': {
+          const t = tabs.find((x) => x.id === String(params.tabId ?? ''));
+          if (!t) return null;
+          activeTabId = t.id; t.lastActiveAt = Date.now();
+          layoutActiveViews(); broadcastState();
+          return t;
+        }
+        case 'tabs.close': {
+          const id = String(params.tabId ?? activeTabId ?? '');
+          const idx = tabs.findIndex((t) => t.id === id);
+          if (idx === -1) return null;
+          const [removed] = tabs.splice(idx, 1);
+          closedTabs = [{ tab: removed, closedAt: Date.now() }, ...closedTabs].slice(0, 20);
+          const v = tabViews.get(id);
+          if (v && mainWindow) { mainWindow.contentView.removeChildView(v); v.webContents.close(); tabViews.delete(id); }
+          if (tabs.length === 0) { const h = createTabRecord('vyro://home', false); tabs.push(h); activeTabId = h.id; }
+          else if (activeTabId === id) activeTabId = tabs[Math.max(0, idx - 1)].id;
+          layoutActiveViews(); broadcastState();
+          return { closed: removed.id, activeId: activeTabId };
+        }
+        case 'tabs.back': getActiveView()?.webContents.navigationHistory.goBack(); return { ok: true };
+        case 'tabs.forward': getActiveView()?.webContents.navigationHistory.goForward(); return { ok: true };
+        case 'tabs.reload': getActiveView()?.webContents.reload(); return { ok: true };
+        case 'tabs.stop': getActiveView()?.webContents.stop(); return { ok: true };
+        case 'media.state': return mediaState;
+        case 'media.queue': return mediaState.queue;
+        case 'media.play':
+        case 'media.pause':
+        case 'media.toggle':
+        case 'media.next':
+        case 'media.prev':
+        case 'media.resetStream': {
+          const map: Record<string, MediaExecCommand['type']> = {
+            'media.play': 'play',
+            'media.pause': 'pause',
+            'media.toggle': 'togglePlay',
+            'media.next': 'next',
+            'media.prev': 'prev',
+            'media.resetStream': 'resetStream',
+          };
+          const cmd = { type: map[action] } as MediaExecCommand;
+          const v = getActiveView();
+          if (v) { try { await v.webContents.executeJavaScript(`window.__vyroExecYouTube && window.__vyroExecYouTube(${JSON.stringify(cmd)})`); } catch { /* ignore closed view */ } }
+          if (action === 'media.play') mediaState.isPlaying = true;
+          else if (action === 'media.pause') mediaState.isPlaying = false;
+          else if (action === 'media.toggle') mediaState.isPlaying = !mediaState.isPlaying;
+          broadcastMedia();
+          return mediaState;
+        }
+        case 'media.speed':
+        case 'media.eq':
+        case 'media.loudness':
+        case 'media.stealth144p': {
+          let cmd: MediaExecCommand;
+          if (action === 'media.speed') { const s = clampPlaybackSpeed(Number(params.speed ?? 1)); mediaState.speed = s; cmd = { type: 'setSpeed', speed: s }; }
+          else if (action === 'media.eq') { const eq = String(params.eq ?? 'flat') as YouTubeMediaState['eq']; mediaState.eq = eq; cmd = { type: 'setEq', eq }; }
+          else if (action === 'media.loudness') { const l = clampLoudness(Number(params.loudness ?? 100)); mediaState.loudness = l; cmd = { type: 'setLoudness', loudness: l }; }
+          else { const en = Boolean(params.enabled); mediaState.stealth144p = en; cmd = { type: 'setStealth144p', enabled: en }; }
+          const v = getActiveView();
+          if (v) { try { await v.webContents.executeJavaScript(`window.__vyroExecYouTube && window.__vyroExecYouTube(${JSON.stringify(cmd)})`); } catch { /* ignore closed view */ } }
+          broadcastMedia();
+          return mediaState;
+        }
+        case 'privacy.stats': return store.data.privacy;
+        case 'privacy.filterLists': return getDefaultFilterLists();
+        case 'privacy.toggleGlobal': {
+          store.data.privacy.globalShieldsEnabled = Boolean(params.enabled);
+          store.save();
+          return store.data.privacy;
+        }
+        case 'privacy.setDoh': {
+          const provider = String(params.provider ?? 'cloudflare') as VyroSettings['doHProvider'];
+          store.data.settings.doHProvider = provider;
+          store.data.privacy.dohProvider = provider;
+          applyDohConfig(provider);
+          store.save();
+          return store.data.privacy;
+        }
+        case 'privacy.ytDiag': {
+          const v = getActiveView();
+          if (!v) return { active: false };
+          try {
+            return await v.webContents.executeJavaScript('window.__vyroTwinCore ? window.__vyroTwinCore.getTelemetry() : { active: false }');
+          } catch { return { active: false }; }
+        }
+        case 'library.bookmarks.list': return store.data.bookmarks;
+        case 'library.history.list': return store.data.history.slice(0, 50);
+        case 'library.downloads.list': return store.data.downloads;
+        case 'library.shortcuts.list': return store.data.shortcuts;
+        case 'docs.list': return store.data.docs;
+        case 'ui.settings.get': return store.data.settings;
+        case 'ui.settings.update': {
+          const patch = (params.patch ?? params) as Partial<VyroSettings>;
+          store.data.settings = { ...store.data.settings, ...patch };
+          if (patch.doHProvider) applyDohConfig(patch.doHProvider);
+          store.save();
+          return store.data.settings;
+        }
+        case 'system.status': return { version: app.getVersion(), tabCount: tabs.length, activeTabId, agent: getAgentStatus() };
+        case 'system.close': setTimeout(() => mainWindow?.close(), 80); return { ok: true };
+        default: throw new Error(`UNSUPPORTED_AGENT_ACTION: ${action}`);
+      }
+    },
+    async observeActivePage(opts) {
+      const active = tabs.find((t) => t.id === activeTabId);
+      const v = getActiveView();
+      if (!v || !active || active.url.startsWith('vyro://')) {
+        return {
+          tabId: activeTabId ?? 'home',
+          url: active?.url ?? 'vyro://home',
+          title: active?.title ?? 'VYRO Home',
+          refs: [],
+          text: 'VYRO Home workspace',
+          media: null,
+        };
+      }
+      try {
+        const raw = (await v.webContents.executeJavaScript(buildObserveScript(opts))) as {
+          url: string; title: string; refs: Array<{ id: string; role: string; label: string }>; text: string; media: null;
+        };
+        return { tabId: active.id, ...raw };
+      } catch {
+        return { tabId: active.id, url: active.url, title: active.title, refs: [], text: '', media: null };
+      }
+    },
+    async actActivePage(cmd) {
+      const v = getActiveView();
+      if (!v) return { ok: false, error: 'NO_ACTIVE_WEBVIEW' };
+      try { return await v.webContents.executeJavaScript(buildActScript(cmd)); }
+      catch (e) { return { ok: false, error: String((e as Error)?.message || e) }; }
+    },
+    async extractActivePage(spec) {
+      const v = getActiveView();
+      if (!v) return { ok: false, error: 'NO_ACTIVE_WEBVIEW' };
+      try { return await v.webContents.executeJavaScript(buildExtractScript(spec)); }
+      catch (e) { return { ok: false, error: String((e as Error)?.message || e) }; }
+    },
+    async evalActivePage(code) {
+      const v = getActiveView();
+      if (!v) return { ok: false, error: 'NO_ACTIVE_WEBVIEW' };
+      try { return await v.webContents.executeJavaScript(code); }
+      catch (e) { return { ok: false, error: String((e as Error)?.message || e) }; }
+    },
+    async screenshotActivePage() {
+      const targetWc = getActiveView()?.webContents ?? mainWindow?.webContents;
+      if (!targetWc) return { ok: false, error: 'NO_TARGET' };
+      const img = await targetWc.capturePage();
+      return { ok: true, dataUrl: img.toDataURL() };
+    },
+  }).catch(() => {});
+
+  app.on('will-quit', () => stopAgentServer());
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

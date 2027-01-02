@@ -1,13 +1,12 @@
 ﻿import React, { useEffect, useState } from 'react';
 import {
   Activity,
+  Bell,
   Camera,
   CheckCircle2,
-  Flame,
   GlobeLock,
   MapPin,
   Mic,
-  Bell,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -22,7 +21,7 @@ import type {
   SitePermissions,
   YouTubeShieldDiagnostics,
 } from '../../shared/types';
-import { PlasmaOrb3D } from './VyroLogo';
+import { ShieldBadge } from './VyroLogo';
 import { SiteFavicon } from './SiteFavicon';
 
 interface PrivacyCenterProps {
@@ -39,9 +38,9 @@ interface PrivacyCenterProps {
 }
 
 const DOH_OPTIONS: Array<{ id: DohProvider; label: string }> = [
-  { id: 'cloudflare', label: 'Cloudflare 1.1.1.1' },
-  { id: 'quad9', label: 'Quad9 Secure' },
-  { id: 'adguard', label: 'AdGuard DoH' },
+  { id: 'cloudflare', label: 'Cloudflare' },
+  { id: 'quad9', label: 'Quad9' },
+  { id: 'adguard', label: 'AdGuard' },
   { id: 'system', label: 'System DNS' },
 ];
 
@@ -76,7 +75,7 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
   if (!open) return null;
 
   const sitePaused = stats.exceptions.some((e) => e.domain === currentDomain && e.shieldsPaused);
-  const orbPaused = !stats.globalShieldsEnabled || sitePaused;
+  const shieldPaused = !stats.globalShieldsEnabled || sitePaused;
   const filterErrorCount = (diagnostics?.activeLists ?? stats.filterLists).reduce((sum, l) => sum + (l.errors ?? 0), 0);
 
   const handlePermissionChange = async (kind: PermissionKind, decision: PermissionDecision) => {
@@ -86,117 +85,110 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-40 bg-[#000000]/96 backdrop-blur-3xl overflow-y-auto no-scrollbar px-4 pt-4 pb-8"
+      className="fixed inset-0 z-40 bg-[#09090b] overflow-y-auto no-scrollbar px-4 pt-4 pb-8"
       role="region"
       aria-label="Privacy Center and Permissions"
     >
-      <div className="max-w-lg mx-auto flex flex-col gap-4">
-        <div className="flex items-center justify-between">
-          <span className="font-display text-[17px] font-bold tracking-[0.2em] text-white">PRIVACY CENTER</span>
+      <div className="max-w-lg mx-auto flex flex-col gap-3">
+        <div className="flex items-center justify-between pb-2 border-b border-white/10">
+          <span className="vx-mono text-[13px] font-semibold uppercase tracking-[0.14em] text-zinc-100">Privacy</span>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close Privacy Center"
-            className="st-action-3d chrome-glass w-9 h-9 rounded-full flex items-center justify-center text-zinc-300"
+            className="vx-panel w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-100"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Sub-nav */}
-        <div className="chrome-glass rounded-full p-1 grid grid-cols-2">
+        <div className="vx-panel rounded-lg p-0.5 grid grid-cols-2">
           <button
             type="button"
             onClick={() => setTab('shields')}
-            className={`st-action-3d py-1.5 rounded-full text-[12px] font-semibold ${
-              tab === 'shields' ? 'bg-white/15 text-white' : 'text-[#8E8E93]'
+            className={`py-1.5 rounded-md text-[12px] font-medium ${
+              tab === 'shields' ? 'bg-zinc-100 text-[#09090b]' : 'text-zinc-400 hover:text-zinc-100'
             }`}
           >
-            Plasma Shield & YT
+            Shield & YouTube
           </button>
           <button
             type="button"
             onClick={() => setTab('permissions')}
-            className={`st-action-3d py-1.5 rounded-full text-[12px] font-semibold ${
-              tab === 'permissions' ? 'bg-white/15 text-white' : 'text-[#8E8E93]'
+            className={`py-1.5 rounded-md text-[12px] font-medium ${
+              tab === 'permissions' ? 'bg-zinc-100 text-[#09090b]' : 'text-zinc-400 hover:text-zinc-100'
             }`}
           >
-            Security & Permissions
+            Site Permissions
           </button>
         </div>
 
         {tab === 'shields' ? (
           <>
-            {/* 3D Plasma Orb Hero */}
-            <div className="chrome-glass chrome-glass-prism rounded-[22px] p-4 flex flex-col gap-4">
-              <div className="flex items-center gap-4">
-                <PlasmaOrb3D size={72} paused={orbPaused} />
+            <div className="vx-panel rounded-lg p-3.5 flex flex-col gap-3">
+              <div className="flex items-center gap-3">
+                <ShieldBadge size={44} paused={shieldPaused} />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] uppercase tracking-wider text-[#8E8E93]">Plasma Shield</span>
+                    <span className="vx-mono text-[10px] uppercase tracking-[0.1em] text-zinc-500">Global Shield</span>
                     <button
                       type="button"
                       onClick={() => onToggleGlobal(!stats.globalShieldsEnabled)}
-                      className={`st-action-3d px-2.5 py-1 rounded-full text-[11px] font-semibold ${
+                      className={`px-2.5 py-0.5 rounded-md border vx-mono text-[10.5px] font-medium ${
                         stats.globalShieldsEnabled
-                          ? 'bg-cyan-300/15 text-cyan-200'
-                          : 'bg-amber-400/20 text-amber-300'
+                          ? 'bg-[#3ee6c1]/10 border-[#3ee6c1]/35 text-[#3ee6c1]'
+                          : 'bg-amber-500/10 border-amber-400/35 text-amber-300'
                       }`}
                     >
-                      {stats.globalShieldsEnabled ? 'Active' : 'Paused (Amber)'}
+                      {stats.globalShieldsEnabled ? 'ON' : 'PAUSED'}
                     </button>
                   </div>
-                  <p className="font-display text-[22px] font-bold text-white tabular-nums mt-0.5">
+                  <p className="text-[19px] font-semibold text-zinc-100 vx-mono mt-0.5">
                     {stats.totalBlocked.toLocaleString()} Blocked
                   </p>
-                  <p className="text-[12px] text-[#8E8E93] tabular-nums">
-                    {(stats.dataSavedKb / 1024).toFixed(1)} MB bandwidth saved
+                  <p className="vx-mono text-[10.5px] text-zinc-500">
+                    {(stats.dataSavedKb / 1024).toFixed(1)} MB saved
                   </p>
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 border-t border-white/10 pt-3 text-center">
+              <div className="grid grid-cols-3 gap-2 border-t border-white/10 pt-2.5 text-center vx-mono">
                 <div>
-                  <span className="block font-display text-[16px] font-semibold text-white tabular-nums">
-                    {stats.adsBlocked}
-                  </span>
-                  <span className="text-[11px] text-[#8E8E93]">Ads</span>
+                  <span className="block text-[14px] font-semibold text-zinc-100">{stats.adsBlocked}</span>
+                  <span className="text-[10px] text-zinc-500">ADS</span>
                 </div>
                 <div>
-                  <span className="block font-display text-[16px] font-semibold text-white tabular-nums">
-                    {stats.trackersBlocked}
-                  </span>
-                  <span className="text-[11px] text-[#8E8E93]">Trackers</span>
+                  <span className="block text-[14px] font-semibold text-zinc-100">{stats.trackersBlocked}</span>
+                  <span className="text-[10px] text-zinc-500">TRACKERS</span>
                 </div>
                 <div>
-                  <span className="block font-display text-[16px] font-semibold text-white tabular-nums">
-                    {stats.scriptsBlocked}
-                  </span>
-                  <span className="text-[11px] text-[#8E8E93]">Scripts</span>
+                  <span className="block text-[14px] font-semibold text-zinc-100">{stats.scriptsBlocked}</span>
+                  <span className="text-[10px] text-zinc-500">SCRIPTS</span>
                 </div>
               </div>
 
               {currentDomain !== 'vyro.local' && (
-                <div className="flex items-center justify-between border-t border-white/10 pt-3">
-                  <span className="text-[12px] text-zinc-300 truncate">Shields on {currentDomain}</span>
+                <div className="flex items-center justify-between border-t border-white/10 pt-2.5">
+                  <span className="vx-mono text-[11.5px] text-zinc-300 truncate">{currentDomain}</span>
                   <button
                     type="button"
                     onClick={() => onSetException(currentDomain, !sitePaused)}
-                    className={`st-action-3d px-3 py-1 rounded-full text-[11px] font-semibold ${
-                      sitePaused ? 'bg-amber-400/20 text-amber-200' : 'bg-white/10 text-cyan-200'
+                    className={`px-2.5 py-1 rounded-md border vx-mono text-[10.5px] ${
+                      sitePaused
+                        ? 'bg-amber-500/10 border-amber-400/35 text-amber-300'
+                        : 'bg-[#18181b] border-white/15 text-[#3ee6c1]'
                     }`}
                   >
-                    {sitePaused ? 'Paused on Site' : 'Protected'}
+                    {sitePaused ? 'Paused' : 'Protected'}
                   </button>
                 </div>
               )}
             </div>
 
-            {/* YouTube Shield Diagnostics Panel */}
-            <div className="chrome-glass rounded-2xl p-4 flex flex-col gap-3">
+            <div className="vx-panel rounded-lg p-3.5 flex flex-col gap-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-[13px] font-semibold text-white flex items-center gap-2">
-                  <Activity className="w-4 h-4 text-emerald-300" />
+                <span className="text-[12.5px] font-medium text-zinc-100 flex items-center gap-1.5">
+                  <Activity className="w-3.5 h-3.5 text-[#3ee6c1]" />
                   <span>YouTube Shield Diagnostics</span>
                 </span>
                 <button
@@ -206,67 +198,64 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
                     await onUpdateLists();
                     setUpdatingLists(false);
                   }}
-                  className="st-action-3d text-[11px] text-cyan-200 flex items-center gap-1"
+                  className="vx-mono text-[10.5px] text-zinc-300 hover:text-zinc-100 flex items-center gap-1"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${updatingLists ? 'animate-spin' : ''}`} />
-                  <span>Update Lists</span>
+                  <RefreshCw className={`w-3 h-3 ${updatingLists ? 'animate-spin' : ''}`} />
+                  <span>Update</span>
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 text-[12px]">
-                <div className="bg-white/[0.04] rounded-xl p-2.5">
-                  <span className="text-[#8E8E93] block text-[11px]">Native Player</span>
-                  <span className="text-emerald-300 font-semibold">
-                    {diagnostics?.nativeModeIntact ? 'Official youtube.com' : 'Standby'}
+              <div className="grid grid-cols-2 gap-1.5 text-[11.5px] vx-mono">
+                <div className="vx-panel-2 rounded-md p-2">
+                  <span className="text-zinc-500 block text-[10px]">PLAYER</span>
+                  <span className="text-zinc-100">{diagnostics?.nativeModeIntact ? 'Native YT' : 'Standby'}</span>
+                </div>
+                <div className="vx-panel-2 rounded-md p-2">
+                  <span className="text-zinc-500 block text-[10px]">MEDIA</span>
+                  <span className={diagnostics?.googleVideoMediaAllowed === false ? 'text-amber-300' : 'text-[#3ee6c1]'}>
+                    {diagnostics?.googleVideoMediaAllowed === false ? 'Check Rules' : 'Allowed'}
                   </span>
                 </div>
-                <div className="bg-white/[0.04] rounded-xl p-2.5">
-                  <span className="text-[#8E8E93] block text-[11px]">Media Chunks</span>
-                  <span className={`font-semibold ${diagnostics?.googleVideoMediaAllowed === false ? 'text-amber-300' : 'text-emerald-300'}`}>
-                    {diagnostics?.googleVideoMediaAllowed === false ? 'Check Rules' : 'googlevideo Allowed'}
+                <div className="vx-panel-2 rounded-md p-2">
+                  <span className="text-zinc-500 block text-[10px]">YT ADS</span>
+                  <span className="text-zinc-100">
+                    {diagnostics?.blockedYoutubeAds ?? 0} · {diagnostics?.lastSkipLatencyMs ?? 0}ms
                   </span>
                 </div>
-                <div className="bg-white/[0.04] rounded-xl p-2.5">
-                  <span className="text-[#8E8E93] block text-[11px]">YT Ads Blocked</span>
-                  <span className="text-white font-semibold tabular-nums">
-                    {diagnostics?.blockedYoutubeAds ?? 0} · {diagnostics?.lastSkipLatencyMs ?? 0} ms
-                  </span>
-                </div>
-                <div className="bg-white/[0.04] rounded-xl p-2.5">
-                  <span className="text-[#8E8E93] block text-[11px]">Filter Errors</span>
-                  <span className={`font-semibold tabular-nums ${filterErrorCount > 0 ? 'text-amber-300' : 'text-white'}`}>
-                    {filterErrorCount} Errors
+                <div className="vx-panel-2 rounded-md p-2">
+                  <span className="text-zinc-500 block text-[10px]">FILTER ERRORS</span>
+                  <span className={filterErrorCount > 0 ? 'text-amber-300' : 'text-zinc-100'}>
+                    {filterErrorCount}
                   </span>
                 </div>
               </div>
 
-              <div className="flex flex-col gap-1.5 border-t border-white/10 pt-2.5">
+              <div className="flex flex-col gap-1 border-t border-white/10 pt-2">
                 {stats.filterLists.map((list) => (
-                  <div key={list.id} className="flex items-center justify-between text-[11px]">
-                    <span className="text-zinc-300 flex items-center gap-1.5">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-cyan-200" />
-                      <span>{list.name}</span>
+                  <div key={list.id} className="flex items-center justify-between text-[11px] vx-mono">
+                    <span className="text-zinc-300 flex items-center gap-1.5 truncate">
+                      <CheckCircle2 className="w-3 h-3 text-[#3ee6c1] shrink-0" />
+                      <span className="truncate">{list.name}</span>
                     </span>
-                    <span className="text-[#8E8E93] tabular-nums">{list.ruleCount.toLocaleString()} rules</span>
+                    <span className="text-zinc-500 shrink-0">{list.ruleCount.toLocaleString()}</span>
                   </div>
                 ))}
               </div>
             </div>
 
-            {/* DoH DNS & Panic Wipe */}
-            <div className="chrome-glass rounded-2xl p-4 flex flex-col gap-3">
-              <span className="text-[13px] font-semibold text-white flex items-center gap-2">
-                <GlobeLock className="w-4 h-4 text-cyan-200" />
-                <span>DNS-over-HTTPS (DoH)</span>
+            <div className="vx-panel rounded-lg p-3.5 flex flex-col gap-2.5">
+              <span className="text-[12.5px] font-medium text-zinc-100 flex items-center gap-1.5">
+                <GlobeLock className="w-3.5 h-3.5 text-zinc-400" />
+                <span>DNS-over-HTTPS</span>
               </span>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 {DOH_OPTIONS.map((opt) => (
                   <button
                     key={opt.id}
                     type="button"
                     onClick={() => onChangeDoh(opt.id)}
-                    className={`st-action-3d py-2 px-3 rounded-xl text-[12px] font-medium text-left ${
-                      stats.dohProvider === opt.id ? 'chrome-pill-button font-semibold' : 'bg-white/5 text-zinc-300'
+                    className={`py-1.5 px-2 rounded-md text-[11.5px] font-medium ${
+                      stats.dohProvider === opt.id ? 'vx-btn-primary' : 'vx-panel-2 text-zinc-400 hover:text-zinc-100'
                     }`}
                   >
                     {opt.label}
@@ -277,34 +266,34 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
               <button
                 type="button"
                 onClick={onPanicWipe}
-                className="st-action-3d mt-1 py-2.5 rounded-xl bg-rose-500/20 border border-rose-400/30 text-rose-200 text-[13px] font-semibold flex items-center justify-center gap-2"
+                className="mt-1 py-2 rounded-md bg-rose-500/10 border border-rose-400/30 text-rose-300 text-[12px] font-medium flex items-center justify-center gap-1.5 hover:bg-rose-500/20"
               >
-                <Flame className="w-4 h-4" />
-                <span>Fire Sweep Panic Wipe</span>
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Clear Session Data</span>
               </button>
             </div>
           </>
         ) : (
-          <div className="chrome-glass chrome-glass-prism rounded-2xl p-4 flex flex-col gap-3">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <div className="flex items-center gap-3 min-w-0">
+          <div className="vx-panel rounded-lg p-3.5 flex flex-col gap-3">
+            <div className="flex items-center justify-between border-b border-white/10 pb-2.5 gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <SiteFavicon
                   url={currentDomain === 'vyro.local' ? 'vyro://home' : `https://${currentDomain}`}
                   title={currentDomain}
-                  size={34}
+                  size={28}
                 />
                 <div className="min-w-0">
-                  <span className="text-[11px] uppercase tracking-wider text-[#8E8E93]">Site Identity</span>
-                  <h3 className="font-display text-[16px] font-semibold text-white truncate">{currentDomain}</h3>
+                  <span className="vx-mono text-[10px] uppercase text-zinc-500">Origin</span>
+                  <h3 className="vx-mono text-[13px] font-medium text-zinc-100 truncate">{currentDomain}</h3>
                 </div>
               </div>
-              <span className="px-2.5 py-1 rounded-full bg-emerald-400/15 text-emerald-300 text-[11px] font-semibold flex items-center gap-1 shrink-0">
+              <span className="px-2 py-0.5 rounded-md bg-[#18181b] border border-white/10 vx-mono text-[10.5px] text-[#3ee6c1] flex items-center gap-1 shrink-0">
                 {currentDomain === 'vyro.local' || stats.globalShieldsEnabled ? (
-                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <ShieldCheck className="w-3 h-3" />
                 ) : (
-                  <ShieldAlert className="w-3.5 h-3.5" />
+                  <ShieldAlert className="w-3 h-3 text-amber-300" />
                 )}
-                <span>{currentDomain === 'vyro.local' ? 'Internal' : 'HTTPS'}</span>
+                <span>{currentDomain === 'vyro.local' ? 'LOCAL' : 'HTTPS'}</span>
               </span>
             </div>
 
@@ -316,9 +305,9 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
                 { kind: 'notifications', label: 'Notifications', icon: Bell },
               ] as const
             ).map(({ kind, label, icon: Icon }) => (
-              <div key={kind} className="flex items-center justify-between py-1">
-                <span className="text-[13px] text-zinc-200 flex items-center gap-2">
-                  <Icon className="w-4 h-4 text-zinc-400" />
+              <div key={kind} className="flex items-center justify-between gap-2">
+                <span className="text-[12.5px] text-zinc-200 flex items-center gap-2">
+                  <Icon className="w-3.5 h-3.5 text-zinc-500" />
                   <span>{label}</span>
                 </span>
                 <div className="flex gap-1">
@@ -327,8 +316,8 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
                       key={dec}
                       type="button"
                       onClick={() => handlePermissionChange(kind, dec)}
-                      className={`st-action-3d px-2.5 py-1 rounded-full text-[11px] capitalize ${
-                        perms[kind] === dec ? 'chrome-pill-button font-semibold' : 'bg-white/5 text-zinc-400'
+                      className={`px-2 py-1 rounded-md text-[11px] capitalize ${
+                        perms[kind] === dec ? 'vx-btn-primary font-medium' : 'vx-panel-2 text-zinc-400'
                       }`}
                     >
                       {dec}
@@ -345,10 +334,10 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
                 setClearedNote(true);
                 setTimeout(() => setClearedNote(false), 2000);
               }}
-              className="st-action-3d mt-2 py-2.5 rounded-xl bg-white/5 text-rose-200 text-[12px] font-semibold flex items-center justify-center gap-2"
+              className="mt-1 py-2 rounded-md vx-panel-2 text-rose-300 text-[12px] font-medium flex items-center justify-center gap-1.5 hover:border-rose-400/30"
             >
-              <Trash2 className="w-4 h-4" />
-              <span>{clearedNote ? `Cleared data for ${currentDomain}` : 'Clear Cookies & Site Storage'}</span>
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{clearedNote ? `Cleared ${currentDomain}` : 'Clear Cookies & Site Storage'}</span>
             </button>
           </div>
         )}

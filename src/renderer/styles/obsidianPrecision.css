@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+:root {
+  --vyro-canvas: #09090b;
+  --vyro-surface: #111114;
+  --vyro-surface-2: #18181b;
+  --vyro-line: rgba(255, 255, 255, 0.09);
+  --vyro-line-strong: rgba(255, 255, 255, 0.2);
+  --vyro-ink: #f4f4f5;
+  --vyro-muted: #a1a1aa;
+  --vyro-accent: #3ee6c1;
+  --vyro-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --bg: var(--vyro-canvas);
+  --mint: var(--vyro-accent);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background-color: var(--bg);
+  color: var(--vyro-ink);
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.vx-mono {
+  font-family: var(--vyro-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.vx-panel {
+  background-color: var(--vyro-surface);
+  border: 1px solid var(--vyro-line);
+}
+
+.vx-panel-2 {
+  background-color: var(--vyro-surface-2);
+  border: 1px solid var(--vyro-line);
+}
+
+.vx-btn-primary {
+  background-color: #f4f4f5;
+  color: #09090b;
+  border: 1px solid #f4f4f5;
+}
+
+.vx-btn-primary:hover {
+  background-color: #ffffff;
+}
+
+.vx-load-bar {
+  background-color: var(--mint);
+  transition: width 180ms ease-out;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.vyro-reduced-motion *,
+.vyro-reduced-motion *::before,
+.vyro-reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}

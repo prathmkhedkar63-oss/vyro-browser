@@ -95,6 +95,15 @@ const vyroApi: VyroAPI = {
     setOverlaysOpen: (open: boolean) => ipcRenderer.invoke('vyro:ui:setOverlaysOpen', open),
     setViewportInsets: (insets: { top: number; bottom: number }) =>
       ipcRenderer.invoke('vyro:ui:setViewportInsets', insets),
+    getAgentStatus: () => ipcRenderer.invoke('vyro:agent:getStatus'),
+    setAgentPaused: (paused: boolean) => ipcRenderer.invoke('vyro:agent:setPaused', paused),
+    onAgentStatus: (callback) => {
+      const listener = (_evt: Electron.IpcRendererEvent, status: { enabled: boolean; paused: boolean; recentCount: number; lastActionLabel: string }) => {
+        callback(status);
+      };
+      ipcRenderer.on('vyro:agent-status', listener);
+      return () => ipcRenderer.removeListener('vyro:agent-status', listener);
+    },
     onBundleUpdated: (callback) => {
       const listener = (_evt: Electron.IpcRendererEvent, payload: { stale: boolean }) => {
         callback(payload);

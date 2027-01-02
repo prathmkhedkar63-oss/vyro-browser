@@ -6,7 +6,7 @@ type Theme = typeof defaults;
 const KEY = 'vyro.theme';
 const LIMITS = { glass: [0, 0.4], blur: [0, 24], glow: [0, 2], speed: [0, 3] } as const;
 const SETTINGS: Record<string, readonly unknown[] | 'boolean' | 'number'> = {
-  searchEngine: ['duckduckgo', 'startpage', 'brave', 'google'],
+  searchEngine: ['duckduckgo', 'startpage', 'brave', 'google', 'youtube'],
   reducedMotionOverride: ['system', 'reduce', 'motion'],
   defaultSpeed: 'number',
   preserveYoutubeOnWipe: 'boolean',
@@ -15,7 +15,7 @@ const SETTINGS: Record<string, readonly unknown[] | 'boolean' | 'number'> = {
   showFloatingHeadphones: 'boolean',
   showFloatingTabBubble: 'boolean',
 };
-export const HELP = '>theme accent #ff8800 | >set searchEngine brave | >open site.com | >newtab | >closetab | >reopen | >reset';
+export const HELP = '>theme accent #ff8800 | >set searchEngine youtube | >open site.com | >media play|pause|next|prev|144p|reset | >privacy on|off | >agent pause|resume|status | >newtab | >closetab | >reopen | >reset';
 
 function readTheme(): Theme {
   try {
@@ -104,6 +104,32 @@ export async function runCommand(line: string): Promise<string> {
     }
     case 'reopen':
       return (await api.tabs.restoreClosed()) ? 'Tab reopened' : 'Nothing to reopen';
+    case 'media': {
+      const sub = (args[0] || 'toggle').toLowerCase();
+      if (sub === 'play') await api.tabs.execMedia({ type: 'play' });
+      else if (sub === 'pause') await api.tabs.execMedia({ type: 'pause' });
+      else if (sub === 'next') await api.tabs.execMedia({ type: 'next' });
+      else if (sub === 'prev') await api.tabs.execMedia({ type: 'prev' });
+      else if (sub === '144p') await api.tabs.execMedia({ type: 'setStealth144p', enabled: args[1] !== 'off' });
+      else if (sub === 'reset') await api.tabs.execMedia({ type: 'resetStream' });
+      else await api.tabs.execMedia({ type: 'togglePlay' });
+      return `Media: ${sub}`;
+    }
+    case 'privacy': {
+      const sub = (args[0] || 'on').toLowerCase();
+      await api.privacy.toggleGlobalShields(sub !== 'off');
+      return `Shields ${sub !== 'off' ? 'ON' : 'OFF'}`;
+    }
+    case 'agent': {
+      const sub = (args[0] || 'status').toLowerCase();
+      if (sub === 'pause' && api.system.setAgentPaused) { await api.system.setAgentPaused(true); return 'Agent paused'; }
+      if (sub === 'resume' && api.system.setAgentPaused) { await api.system.setAgentPaused(false); return 'Agent resumed'; }
+      if (api.system.getAgentStatus) {
+        const st = await api.system.getAgentStatus();
+        return `Agent ${st.enabled ? (st.paused ? 'PAUSED' : 'ON') : 'OFF'} (${st.recentCount} ops)`;
+      }
+      return 'Agent unavailable on web';
+    }
     default:
       return HELP;
   }

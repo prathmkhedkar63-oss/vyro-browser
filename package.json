@@ -4,7 +4,11 @@
   "description": "VYRO — Privacy-First Prismatic Chrome Desktop & Mobile Browser",
   "private": true,
   "main": "dist-electron/electron/main.js",
+  "bin": {
+    "vyro": "./cli/vyro.mjs"
+  },
   "scripts": {
+    "vyro:cli": "node cli/vyro.mjs",
     "dev:renderer": "vite --port 5173",
     "dev:main": "tsc -p tsconfig.main.json --watch",
     "dev": "concurrently \"npm run dev:renderer\" \"tsc -p tsconfig.main.json && wait-on http://localhost:5173 && electron .\"",

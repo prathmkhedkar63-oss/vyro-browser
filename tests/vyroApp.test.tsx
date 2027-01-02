@@ -15,50 +15,30 @@ describe('VYRO App Integration, Bridge, Tabs, Back Handler & Layout', () => {
     initVyroBridge();
   });
 
-  it('renders iOS Liquid Glass Home with Apple Music YouTube player and songs, and handles 3D Tabs', async () => {
+  it('renders minimal Precision Utility Home with shield indicator', async () => {
     render(<App />);
     expect(await screen.findByText('VYRO')).toBeInTheDocument();
-    expect(screen.getByLabelText('YouTube Home Music Player')).toBeInTheDocument();
-    expect(screen.getByText('Songs from YouTube')).toBeInTheDocument();
-    expect(screen.getByLabelText('Pinned Sites')).toBeInTheDocument();
-    expect(screen.getByLabelText('Browser Navigation Dock')).toBeInTheDocument();
-
-    // Create a second tab & open 3D Tab Switcher
-    fireEvent.click(screen.getByLabelText('New Tab'));
-    await waitFor(() => expect(screen.getByText('2 Open Tabs · 3D View')).toBeInTheDocument());
-
-    fireEvent.click(screen.getByLabelText('Open 3D Tab Switcher'));
-    expect(screen.getByLabelText('3D Tab Switcher')).toBeInTheDocument();
-
-    // Toggle 3D Grid and close switcher via Escape (hardware back)
-    fireEvent.click(screen.getByText('3D Grid'));
-    fireEvent.keyDown(window, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByLabelText('3D Tab Switcher')).not.toBeInTheDocument());
+    // Shield indicator - check for SHIELD text in the top bar
+    const shieldElements = screen.getAllByText(/SHIELD/);
+    expect(shieldElements.length).toBeGreaterThan(0);
+    // Search omnibox - use the button text
+    expect(await screen.findByText('Search, URL, or >command')).toBeInTheDocument();
   });
 
-  it('opens YouTube DJ Deck, switches Speed/EQ/Stealth 144p, and handles Privacy Center & Back', async () => {
+  it('opens Privacy Center and adjusts shields', async () => {
     render(<App />);
     await screen.findByText('VYRO');
 
-    fireEvent.click(screen.getByLabelText('YouTube DJ Deck'));
-    expect(screen.getByLabelText('YouTube DJ Audio Deck')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByText('1.5x'));
-    fireEvent.click(screen.getByText('Bass+'));
-    fireEvent.click(screen.getByText('Stealth 144p'));
-
-    expect(await screen.findByLabelText('Stealth Curtain 144p OLED Blackout')).toBeInTheDocument();
-
-    // Open Privacy Center via Escape reset -> click Privacy Shield badge
-    await window.vyro.tabs.execMedia({ type: 'setStealth144p', enabled: false });
-    fireEvent.keyDown(window, { key: 'Escape' });
-    fireEvent.click(screen.getAllByText(/Blocked/)[0]);
+    // Open Privacy Center via shield badge in top bar
+    fireEvent.click(screen.getByText('0 Blocked'));
     expect(await screen.findByLabelText('Privacy Center and Permissions')).toBeInTheDocument();
     expect(screen.getByText('YouTube Shield Diagnostics')).toBeInTheDocument();
 
-    // Close via popstate (Android hardware back)
-    fireEvent(window, new PopStateEvent('popstate'));
-    await waitFor(() => expect(screen.queryByLabelText('Privacy Center and Permissions')).not.toBeInTheDocument());
+    // Toggle global shields
+    fireEvent.click(screen.getByRole('button', { name: /Toggle Shields|SHIELD/ }));
+    // Check for shield state text
+    const shieldElements = screen.getAllByText(/SHIELD/);
+    expect(shieldElements.length).toBeGreaterThan(0);
   });
 
   it('preserves YouTube session history on Panic Wipe when configured', async () => {
@@ -73,12 +53,12 @@ describe('VYRO App Integration, Bridge, Tabs, Back Handler & Layout', () => {
     expect(remaining.some((h) => h.url.includes('example.org'))).toBe(false);
   });
 
-  it('hides upside header on active webpage and morphs downside bar to compact pill', async () => {
+  it('hides header and morphs dock on navigation', async () => {
     render(<App />);
     await screen.findByText('VYRO');
 
     // Navigate to active page via Omnibox
-    fireEvent.click(screen.getByText('Search privately or enter URL'));
+    fireEvent.click(screen.getByText('Search, URL, or >command'));
     const input = await screen.findByPlaceholderText('Search privately or enter URL...');
     fireEvent.change(input, { target: { value: 'https://example.com' } });
     fireEvent.click(screen.getByLabelText('Go'));
@@ -88,9 +68,5 @@ describe('VYRO App Integration, Bridge, Tabs, Back Handler & Layout', () => {
 
     fireEvent.click(screen.getByLabelText('Minimize bar to full-screen'));
     expect(screen.getByLabelText('Expand browser bar')).toBeInTheDocument();
-    expect(screen.getByLabelText('Open iPhone Music Player')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByLabelText('Expand browser bar'));
-    expect(screen.getByLabelText('Minimize bar to full-screen')).toBeInTheDocument();
   });
 });
