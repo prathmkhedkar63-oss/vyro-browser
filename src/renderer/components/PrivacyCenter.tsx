@@ -133,6 +133,7 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
                     <span className="vx-mono text-[10px] uppercase tracking-[0.1em] text-zinc-500">Global Shield</span>
                     <button
                       type="button"
+                      aria-label="Toggle Global Shield"
                       onClick={() => onToggleGlobal(!stats.globalShieldsEnabled)}
                       className={`px-2.5 py-0.5 rounded-md border vx-mono text-[10.5px] font-medium ${
                         stats.globalShieldsEnabled

@@ -35,9 +35,9 @@ describe('VYRO App Integration, Bridge, Tabs, Back Handler & Layout', () => {
     expect(screen.getByText('YouTube Shield Diagnostics')).toBeInTheDocument();
 
     // Toggle global shields
-    fireEvent.click(screen.getByRole('button', { name: /Toggle Shields|SHIELD/ }));
+    fireEvent.click(screen.getByLabelText('Toggle Global Shield'));
     // Check for shield state text
-    const shieldElements = screen.getAllByText(/SHIELD/);
+    const shieldElements = screen.getAllByText(/PAUSED|SHIELD/);
     expect(shieldElements.length).toBeGreaterThan(0);
   });
 
@@ -59,7 +59,7 @@ describe('VYRO App Integration, Bridge, Tabs, Back Handler & Layout', () => {
 
     // Navigate to active page via Omnibox
     fireEvent.click(screen.getByText('Search, URL, or >command'));
-    const input = await screen.findByPlaceholderText('Search privately or enter URL...');
+    const input = await screen.findByPlaceholderText('Search, URL, or >command...');
     fireEvent.change(input, { target: { value: 'https://example.com' } });
     fireEvent.click(screen.getByLabelText('Go'));
 

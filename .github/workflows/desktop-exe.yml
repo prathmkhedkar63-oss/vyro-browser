@@ -1,0 +1,33 @@
+name: Desktop Windows EXE
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:exe
+      - run: Copy-Item release\VYRO-*-win-x64-Setup.exe "VYRO-${{ github.ref_name }}-Setup.exe"
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        with: { name: VYRO-exe, path: 'VYRO-*.exe' }
+      - if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $exe = (Get-Item "VYRO-*.exe" | Select-Object -First 1).FullName
+          if (-not (gh release view $tag 2>$null)) {
+            gh release create $tag $exe --title "VYRO $tag" --generate-notes
+          } else {
+            gh release upload $tag $exe --clobber
+          }
+        shell: pwsh

@@ -1215,18 +1215,17 @@ async function runMobileTwoVideoSmokeTest(win: BrowserWindow, consoleErrors: str
       });
     }
 
-    // Verify compact floating pill button + side iPhone Music button morph cleanly after videos finish
+    // Verify compact floating pill button morphs cleanly after videos finish
     const compactToggleRes = (await win.webContents.executeJavaScript(`(async () => {
       const btn = document.querySelector('[aria-label="Minimize bar to full-screen"]');
       if (btn instanceof HTMLElement) btn.click();
       await new Promise((r) => setTimeout(r, 320));
-      const pill = document.querySelector('footer > div > div');
+      const pill = document.querySelector('footer > div');
       return {
         compactVisible: Boolean(document.querySelector('[aria-label="Expand browser bar"]')),
-        musicBtnVisible: Boolean(document.querySelector('[aria-label="Open iPhone Music Player"]')),
         pillWidth: Math.round(pill?.getBoundingClientRect().width ?? 0),
       };
-    })()`)) as { compactVisible: boolean; musicBtnVisible: boolean; pillWidth: number };
+    })()`)) as { compactVisible: boolean; pillWidth: number };
 
     const finalChrome = (await win.webContents.executeJavaScript(`(() => {
       const dock = document.querySelector('footer');
@@ -1246,7 +1245,6 @@ async function runMobileTwoVideoSmokeTest(win: BrowserWindow, consoleErrors: str
     const allOk =
       chromeCheck.hasInspectorBar &&
       compactToggleRes.compactVisible &&
-      compactToggleRes.musicBtnVisible &&
       compactToggleRes.pillWidth > 80 &&
       compactToggleRes.pillWidth <= 260 &&
       finalChrome.dockRect &&
@@ -1380,6 +1378,7 @@ if (!gotSingleInstanceLock) {
   app.on('second-instance', () => {
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
       mainWindow.focus();
     }
   });

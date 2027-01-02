@@ -1295,18 +1295,27 @@ if (cmd === 'mcp') {
       break;
     }
     case 'build': {
-      const force = hasFlag('--force'); const onlyMobile = hasFlag('--mobile'); const onlyDesktop = hasFlag('--desktop');
+      const force = hasFlag('--force'); const onlyMobile = hasFlag('--mobile'); const onlyDesktop = hasFlag('--desktop'); const buildExe = hasFlag('--exe');
       const prev = readJsonSafe(BUILD_CACHE_FILE, {});
       let jobs = [];
+      let exeJob = null;
       if (index.adapters.hasVyroLayout) {
         const srcRenderer = index.files.filter((f) => f.startsWith('src/'));
         const srcMain = index.files.filter((f) => f.startsWith('electron/') || f.startsWith('src/engine/') || f.startsWith('src/shared/'));
         const capSyncHash = hashGroup(index, [], ['capacitor.config.ts', 'package.json']);
-        if (!onlyMobile) jobs.push({ label: 'renderer', hash: hashGroup(index, srcRenderer, ['index.html', 'vite.config.ts', 'tsconfig.renderer.json', 'package.json']), outOk: fs.existsSync(path.join(ROOT, 'dist', 'index.html')), cmd: `${npxCmd} vite build` });
-        if (!onlyMobile) jobs.push({ label: 'main', hash: hashGroup(index, srcMain, ['tsconfig.main.json', 'package.json']), outOk: fs.existsSync(path.join(ROOT, 'dist-electron', 'electron', 'main.js')), cmd: `${npxCmd} tsc -p tsconfig.main.json` });
-        if (!onlyDesktop) {
+        const rHash = hashGroup(index, srcRenderer, ['index.html', 'vite.config.ts', 'tsconfig.renderer.json', 'package.json']);
+        const mHash = hashGroup(index, srcMain, ['tsconfig.main.json', 'package.json']);
+        if (!onlyMobile) jobs.push({ label: 'renderer', hash: rHash, outOk: fs.existsSync(path.join(ROOT, 'dist', 'index.html')), cmd: `${npxCmd} vite build` });
+        if (!onlyMobile) jobs.push({ label: 'main', hash: mHash, outOk: fs.existsSync(path.join(ROOT, 'dist-electron', 'electron', 'main.js')), cmd: `${npxCmd} tsc -p tsconfig.main.json` });
+        if (!onlyDesktop && !buildExe) {
           const needCap = force || prev.capSync !== capSyncHash || !fs.existsSync(path.join(ROOT, 'android', 'app', 'src', 'main', 'assets', 'capacitor.config.json'));
           jobs.push({ label: 'mobile', hash: hashGroup(index, srcRenderer, ['index.html', 'vite.config.ts', 'tsconfig.renderer.json', 'capacitor.config.ts', 'package.json']), outOk: fs.existsSync(path.join(ROOT, 'dist-mobile', 'index.html')) && fs.existsSync(path.join(ROOT, 'android', 'app', 'src', 'main', 'assets', 'public', 'index.html')), cmd: needCap ? `${npxCmd} vite build --mode mobile && ${npxCmd} cap sync android` : `${npxCmd} vite build --mode mobile`, afterCopy: !needCap, capSyncHash });
+        }
+        if (buildExe) {
+          const pkg = readJsonSafe(path.join(ROOT, 'package.json'), { version: '1.5.0' });
+          const exeOut = path.join(ROOT, 'release', `VYRO-${pkg.version}-win-x64-Setup.exe`);
+          const exeHash = sha256(`${rHash}:${mHash}:${hashGroup(index, [], ['package.json', 'build/icon.png'])}`);
+          exeJob = { label: 'exe', hash: exeHash, outOk: fs.existsSync(exeOut), cmd: `${npxCmd} electron-builder --win nsis --x64` };
         }
       } else {
         jobs = index.adapters.builds.map((b) => ({
@@ -1327,8 +1336,16 @@ if (cmd === 'mcp') {
           return { ...r, hash: j.hash, capSyncHash: j.capSyncHash };
         }));
       }
-      Promise.all(tasks).then((results) => {
-        const allOk = results.every((r) => r.ok);
+      Promise.all(tasks).then(async (results) => {
+        let allOk = results.every((r) => r.ok);
+        if (allOk && exeJob) {
+          if (!force && prev.exe === exeJob.hash && exeJob.outOk) skipped.push('exe');
+          else {
+            const exeRes = await runShellAsync(exeJob.label, exeJob.cmd);
+            results.push({ ...exeRes, hash: exeJob.hash });
+            allOk = allOk && exeRes.ok;
+          }
+        }
         if (allOk) {
           const next = { ...prev };
           for (const r of results) { next[r.label] = r.hash; if (r.capSyncHash) next.capSync = r.capSyncHash; }

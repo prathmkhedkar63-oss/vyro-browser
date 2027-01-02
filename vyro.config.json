@@ -2,36 +2,34 @@
   "version": "1.5.0",
   "target": "mobile",
   "theme": {
-    "id": "ios-liquid-glass",
-    "name": "Apple iOS Liquid Glass",
-    "obsidian": "#000000",
-    "surface": "rgba(28, 30, 38, 0.62)",
-    "surfaceElevated": "rgba(40, 42, 52, 0.72)",
-    "surfaceSolid": "#0c0d12",
-    "ink": "#f5f7fa",
-    "inkMuted": "rgba(235, 235, 245, 0.60)",
-    "border": "rgba(255, 255, 255, 0.16)",
-    "specular": "rgba(255, 255, 255, 0.34)",
-    "blurPx": 32,
-    "saturatePct": 180,
+    "id": "obsidian-precision",
+    "name": "Obsidian Precision",
+    "obsidian": "#09090b",
+    "surface": "#111114",
+    "surfaceElevated": "#18181b",
+    "surfaceSolid": "#111114",
+    "ink": "#f4f4f5",
+    "inkMuted": "#a1a1aa",
+    "border": "rgba(255, 255, 255, 0.09)",
+    "specular": "rgba(255, 255, 255, 0.2)",
+    "blurPx": 0,
+    "saturatePct": 100,
     "accent": "#3ee6c1",
-    "accentSecondary": "#ddd6fe",
-    "prismGradient": "linear-gradient(90deg, #a5f3fc 0%, #ddd6fe 25%, #fbcfe8 50%, #bbf7d0 75%, #fde68a 100%)",
-    "liquidChrome": "linear-gradient(145deg, #ffffff 0%, #e4e4e7 32%, #a1a1aa 62%, #f4f4f5 100%)"
+    "accentSecondary": "#f4f4f5"
   },
   "layout": {
-    "homeMode": "youtube-only",
-    "activeDockStyle": "floating-button",
-    "compactPillHeightPx": 32,
+    "homeMode": "precision-minimal",
+    "activeDockStyle": "compact-pill",
+    "compactPillHeightPx": 28,
     "compactPillMaxWidthPx": 236,
-    "musicButtonBesidePill": true,
+    "musicButtonBesidePill": false,
     "showTopBarOnActivePage": false,
     "autoCompactOnScroll": true
   },
   "motion": {
-    "enable3dEffects": true,
+    "enable3dEffects": false,
     "respectReducedMotion": true,
-    "springMs": 220
+    "springMs": 150
   },
   "youtubeTest": {
     "mobileViewport": {

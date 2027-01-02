@@ -28,10 +28,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ALL_FLOWS = [
   { name: 'home', action: 'reset' },
   { name: 'omnibox', action: 'click', selectors: ['[aria-label="Search or enter address"]'] },
-  { name: 'tabs', action: 'click', selectors: ['[aria-label="Open 3D Tab Switcher"]'] },
-  { name: 'menu', action: 'click', selectors: ['[aria-label="Open Tool Center"]'] },
+  { name: 'tabs', action: 'click', selectors: ['[aria-label="Open Tab Switcher"]'] },
+  { name: 'menu', action: 'click', selectors: ['[aria-label="Open Menu"]'] },
   { name: 'privacy', action: 'click', textMatch: 'Blocked' },
-  { name: 'dj', action: 'click', selectors: ['[aria-label="YouTube DJ Deck"]'] },
+  { name: 'agent', action: 'click', selectors: ['[aria-label="Open Agent & CLI Drawer"]'] },
 ];
 
 const AUDIT_SCRIPT = `(() => {
