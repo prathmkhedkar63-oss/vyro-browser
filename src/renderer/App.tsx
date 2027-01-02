@@ -547,6 +547,20 @@ export const App: React.FC = () => {
       } else if (action === 'screenshot') {
         await window.vyro.tabs.captureScreenshot();
         showToast('Screenshot saved');
+      } else if (action === 'saveOffline' && activeTab) {
+        try {
+          await window.vyro.offline.save(activeTab.id, activeTab.title, activeTab.url);
+          showToast('Page saved for offline use');
+        } catch (error) {
+          showToast(error instanceof Error ? error.message : String(error));
+        }
+      } else if (action === 'addToHome' && activeTab && /^https?:\/\//i.test(activeTab.url)) {
+        try {
+          const pinned = await window.vyro.shortcuts.pinToHome(activeTab.title, activeTab.url);
+          showToast(pinned ? 'Home-screen shortcut request sent' : 'Home-screen shortcuts are not supported here');
+        } catch (error) {
+          showToast(error instanceof Error ? error.message : String(error));
+        }
       } else if (action === 'shareSheet' && navigator.share) {
         navigator.share({ title: activeTab?.title, url: activeTab?.url }).catch(() => {});
       }
@@ -557,7 +571,7 @@ export const App: React.FC = () => {
   const handleMenuSection = useCallback(async (sec: MenuSection) => {
     if (sec === 'privacy') setPrivacyOpen(true);
     else if (sec === 'accounts') setAccountsOpen(true);
-    else if (sec === 'bookmarks' || sec === 'history' || sec === 'downloads' || sec === 'vault') setLibrarySection(sec);
+    else if (sec === 'bookmarks' || sec === 'history' || sec === 'downloads' || sec === 'offline' || sec === 'vault') setLibrarySection(sec);
     else if (sec === 'agent') setAgentDrawerOpen(true);
     else if (sec === 'settings') setSettingsOpen(true);
     else if (sec === 'privateTab') await handleCreateTab(true);
@@ -1270,6 +1284,7 @@ export const App: React.FC = () => {
       <BrowserMenuSheet
         open={menuOpen}
         isDesktopMode={Boolean(activeTab?.isDesktopMode)}
+        isAndroid={window.vyro.system.getPlatform() === 'android'}
         onOpenSection={handleMenuSection}
         onUtility={handleUtility}
         onPanicWipe={handlePanicWipe}

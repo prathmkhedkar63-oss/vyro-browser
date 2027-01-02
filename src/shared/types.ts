@@ -163,7 +163,17 @@ export interface DownloadItem {
   progress: number;
   state: 'progressing' | 'paused' | 'completed' | 'failed' | 'cancelled';
   path?: string;
+  canPause?: boolean;
   startedAt: number;
+}
+
+export interface OfflineSnapshotItem {
+  id: string;
+  title: string;
+  url: string;
+  savedAt: number;
+  sizeBytes: number;
+  path: string;
 }
 
 export interface ShortcutItem {
@@ -263,6 +273,7 @@ export type BrowserUtilityAction =
   | 'pipMode'
   | 'qrShare'
   | 'screenshot'
+  | 'saveOffline'
   | 'addToHome'
   | 'shareSheet';
 
@@ -312,6 +323,16 @@ export interface VyroAPI {
     remove: (id: string) => Promise<void>;
     toggle: (title: string, url: string) => Promise<{ bookmarked: boolean; items: BookmarkItem[] }>;
   };
+  offline: {
+    list: () => Promise<OfflineSnapshotItem[]>;
+    save: (tabId: string, title: string, url: string) => Promise<OfflineSnapshotItem>;
+    open: (id: string) => Promise<void>;
+    remove: (id: string) => Promise<void>;
+  };
+  backup: {
+    export: () => Promise<string>;
+    import: (json: string) => Promise<{ bookmarks: number; history: number }>;
+  };
   history: {
     list: () => Promise<HistoryEntry[]>;
     add: (entry: { title: string; url: string }) => Promise<HistoryEntry>;
@@ -332,6 +353,7 @@ export interface VyroAPI {
     list: () => Promise<ShortcutItem[]>;
     add: (item: Omit<ShortcutItem, 'id'>) => Promise<ShortcutItem[]>;
     remove: (id: string) => Promise<ShortcutItem[]>;
+    pinToHome: (title: string, url: string) => Promise<boolean>;
   };
   settings: {
     get: () => Promise<VyroSettings>;

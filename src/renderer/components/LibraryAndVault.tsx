@@ -17,7 +17,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import type { BookmarkItem, ClosedTabEntry, DownloadItem, HistoryEntry, VaultItem } from '../../shared/types';
+import type { BookmarkItem, ClosedTabEntry, DownloadItem, HistoryEntry, OfflineSnapshotItem, VaultItem } from '../../shared/types';
 import { decryptVaultSecret, encryptVaultSecret } from '../../engine/vaultCrypto';
 import { SiteFavicon } from './SiteFavicon';
 
@@ -38,12 +38,16 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
   onRestoreClosed,
   onClose,
 }) => {
+  const isAndroid = window.vyro.system.getPlatform() === 'android';
   const [section, setSection] = useState(initialSection);
   const [query, setQuery] = useState('');
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([]);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [downloads, setDownloads] = useState<DownloadItem[]>([]);
   const [downloadError, setDownloadError] = useState('');
+  const [offlineSnapshots, setOfflineSnapshots] = useState<OfflineSnapshotItem[]>([]);
+  const [offlineError, setOfflineError] = useState('');
+  const [backupMessage, setBackupMessage] = useState('');
 
   const [vaultInit, setVaultInit] = useState(false);
   const [vaultUnlocked, setVaultUnlocked] = useState(false);
@@ -63,6 +67,9 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
     window.vyro.bookmarks.list().then(setBookmarks).catch(() => {});
     window.vyro.history.list().then(setHistory).catch(() => {});
     window.vyro.downloads.list().then(setDownloads).catch(() => {});
+    window.vyro.offline.list().then(setOfflineSnapshots).catch((error) => {
+      setOfflineError(error instanceof Error ? error.message : String(error));
+    });
     window.vyro.vault.isInitialized().then(setVaultInit).catch(() => {});
     window.vyro.vault.isUnlocked().then((unlocked) => {
       setVaultUnlocked(unlocked);
@@ -123,6 +130,40 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
     } catch (error) {
       setDownloadError(error instanceof Error ? error.message : String(error));
     }
+  };
+
+  const exportBackup = async () => {
+    setBackupMessage('');
+    try {
+      const contents = await window.vyro.backup.export();
+      const url = URL.createObjectURL(new Blob([contents], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'vyro-bookmarks-history.json';
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      setBackupMessage(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const importBackup = () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,application/json';
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      void file.text()
+        .then((contents) => window.vyro.backup.import(contents))
+        .then(async (result) => {
+          setBookmarks(await window.vyro.bookmarks.list());
+          setHistory(await window.vyro.history.list());
+          setBackupMessage(`Imported ${result.bookmarks} bookmarks and ${result.history} history entries.`);
+        })
+        .catch((error) => setBackupMessage(error instanceof Error ? error.message : String(error)));
+    };
+    input.click();
   };
 
   const handleAddVaultSecret = async () => {
@@ -209,6 +250,20 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
             placeholder={`Search ${section}...`}
             className="vx-panel rounded-lg px-3 py-2 text-[12.5px] text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-white/25"
           />
+        )}
+
+        {isAndroid && (section === 'bookmarks' || section === 'history') && (
+          <div className="flex items-center justify-between gap-2">
+            <p role="status" className="text-[10.5px] text-zinc-500">{backupMessage}</p>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => void exportBackup()} className="vx-panel-2 rounded-md px-2 py-1 text-[10.5px] text-zinc-300">
+                Export
+              </button>
+              <button type="button" onClick={importBackup} className="vx-panel-2 rounded-md px-2 py-1 text-[10.5px] text-zinc-300">
+                Import
+              </button>
+            </div>
+          </div>
         )}
 
         {lastClosed && section === 'history' && (
@@ -328,8 +383,8 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
                   <p className="text-[12.5px] font-medium text-zinc-100 truncate">{dl.filename}</p>
                   <p className="vx-mono text-[10.5px] text-zinc-500">
                     {dl.state === 'progressing' || dl.state === 'paused'
-                      ? `${((dl.receivedBytes ?? 0) / 1024).toFixed(0)} KB received · ${dl.progress}% · ${dl.state}`
-                      : `${(dl.sizeBytes / 1024).toFixed(0)} KB · ${dl.state}`}
+                      ? `${isAndroid ? `${((dl.receivedBytes ?? 0) / 1048576).toFixed(1)} MB` : `${((dl.receivedBytes ?? 0) / 1024).toFixed(0)} KB`} received · ${dl.progress}% · ${dl.state}`
+                      : `${isAndroid ? `${(dl.sizeBytes / 1048576).toFixed(1)} MB` : `${(dl.sizeBytes / 1024).toFixed(0)} KB`} · ${dl.state}`}
                   </p>
                   {(dl.state === 'progressing' || dl.state === 'paused') && (
                     <div
@@ -344,12 +399,12 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
                     </div>
                   )}
                 </div>
-                {dl.state === 'progressing' && (
+                {dl.state === 'progressing' && dl.canPause !== false && (
                   <button type="button" aria-label={`Pause ${dl.filename}`} onClick={() => void handleDownloadAction('pause', dl.id)} className="text-zinc-500 hover:text-zinc-100">
                     <Pause className="h-3.5 w-3.5" />
                   </button>
                 )}
-                {dl.state === 'paused' && (
+                {dl.state === 'paused' && dl.canPause !== false && (
                   <button type="button" aria-label={`Resume ${dl.filename}`} onClick={() => void handleDownloadAction('resume', dl.id)} className="text-zinc-500 hover:text-zinc-100">
                     <Play className="h-3.5 w-3.5" />
                   </button>
@@ -384,10 +439,44 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
         )}
 
         {section === 'offline' && (
-          <div className="vx-panel rounded-lg p-6 text-center">
-            <WifiOff className="w-6 h-6 text-zinc-500 mx-auto mb-2" />
-            <p className="text-[13px] font-medium text-zinc-100">Offline Archive</p>
-            <p className="text-[11.5px] text-zinc-500 mt-1">No offline snapshots saved yet.</p>
+          <div className="flex flex-col gap-1.5">
+            {offlineError && <p role="alert" className="text-[11px] text-rose-300">{offlineError}</p>}
+            {offlineSnapshots
+              .filter((item) => !q || item.title.toLowerCase().includes(q) || item.url.toLowerCase().includes(q))
+              .map((item) => (
+                <div key={item.id} className="vx-panel rounded-lg px-3 py-2.5 flex items-center gap-2.5">
+                  <WifiOff className="w-4 h-4 shrink-0 text-zinc-500" />
+                  <button
+                    type="button"
+                    onClick={() => void window.vyro.offline.open(item.id).catch((error) =>
+                      setOfflineError(error instanceof Error ? error.message : String(error)))}
+                    className="text-left min-w-0 flex-1"
+                  >
+                    <p className="text-[12.5px] font-medium text-zinc-100 truncate">{item.title}</p>
+                    <p className="vx-mono text-[10.5px] text-zinc-500 truncate">
+                      {(item.sizeBytes / 1048576).toFixed(1)} MB · {new Date(item.savedAt).toLocaleDateString()}
+                    </p>
+                    <p className="vx-mono text-[10px] text-zinc-600 truncate">{item.url}</p>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Delete offline snapshot ${item.title}`}
+                    onClick={() => void window.vyro.offline.remove(item.id).then(() =>
+                      window.vyro.offline.list().then(setOfflineSnapshots)).catch((error) =>
+                      setOfflineError(error instanceof Error ? error.message : String(error)))}
+                    className="text-zinc-500 hover:text-rose-300"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            {offlineSnapshots.length === 0 && (
+              <div className="vx-panel rounded-lg p-6 text-center">
+                <WifiOff className="w-6 h-6 text-zinc-500 mx-auto mb-2" />
+                <p className="text-[13px] font-medium text-zinc-100">Offline Archive</p>
+                <p className="text-[11.5px] text-zinc-500 mt-1">Use the browser menu to save the current page.</p>
+              </div>
+            )}
           </div>
         )}
 

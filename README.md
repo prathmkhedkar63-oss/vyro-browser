@@ -11,6 +11,7 @@ Privacy-first **Prismatic Chrome** browser built with **Electron (Chromium)**, *
 - **Reading & translation**: Reader mode and an explicit Google Translate handoff that opens the page in a separate tab.
 - **Zero-Knowledge Vault & PDF Studio**: Local `PBKDF2` + `AES-256-GCM` encrypted Vault and `pdf-lib` PDF Studio (Scanner, Merge, Split, Compress, Img2PDF, Sign, Watermark, Scrub Metadata, Lock/Unlock, Dark Mode).
 - **Android Hardware Integration**: `VyroAudioPlugin` (`AudioManager` focus, incoming call & `ACTION_AUDIO_BECOMING_NOISY` headphone disconnect auto-pause, `MediaSession` controls, and double-click volume track skip).
+- **Android browser features**: Native downloads with progress, per-site camera/microphone/location permissions, offline page archives, home-screen shortcuts, and bookmark/history backup import/export.
 - **Lantern companion**: Opens the official Lantern app on Windows or Android. VYRO does not embed Lantern's GPL-licensed code or manage its VPN service; install and connect through Lantern itself.
 
 ## Lantern VPN
@@ -20,7 +21,7 @@ Privacy-first **Prismatic Chrome** browser built with **Electron (Chromium)**, *
 - References: [Lantern source](https://github.com/getlantern/lantern), [pricing](https://lantern.io/pricing), [downloads](https://lantern.io/download).
 
 ## Android APK
-- [Download the v1.7.0 APK](artifacts/VYRO-v1.7.0.apk) from the `main` branch. This is a debug-signed build, not a Play Store release.
+- [Download the v1.8.0 APK](artifacts/VYRO-v1.8.0.apk) from the `main` branch. This is a debug-signed build, not a Play Store release.
 
 ## Quick Launch on Windows PC (Without Android Device)
 - **Mobile APK Inspector on PC**: Double-click [`launch-vyro-mobile-preview.bat`](launch-vyro-mobile-preview.bat) — auto-rebuilds `dist-mobile` if updated and opens the frameless phone shell with top **Refresh / Update & Refresh**, **Minimize**, and **Close** controls.

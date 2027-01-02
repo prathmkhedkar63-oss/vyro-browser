@@ -48,6 +48,49 @@ const vyroApi: VyroAPI = {
     remove: (id) => ipcRenderer.invoke('vyro:bookmarks:remove', id),
     toggle: (title, url) => ipcRenderer.invoke('vyro:bookmarks:toggle', title, url),
   },
+  offline: {
+    list: async () => [],
+    save: async () => { throw new Error('Offline snapshots are not available in the desktop app.'); },
+    open: async () => { throw new Error('Offline snapshots are not available in the desktop app.'); },
+    remove: async () => { throw new Error('Offline snapshots are not available in the desktop app.'); },
+  },
+  backup: {
+    export: async () => JSON.stringify({
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      bookmarks: await ipcRenderer.invoke('vyro:bookmarks:list'),
+      history: await ipcRenderer.invoke('vyro:history:list'),
+    }, null, 2),
+    import: async (json) => {
+      const parsed: unknown = JSON.parse(json);
+      if (!parsed || typeof parsed !== 'object') throw new Error('Invalid VYRO backup file.');
+      const backup = parsed as { version?: unknown; bookmarks?: unknown; history?: unknown };
+      if (backup.version !== 1 || !Array.isArray(backup.bookmarks) || !Array.isArray(backup.history)) {
+        throw new Error('Unsupported or invalid VYRO backup file.');
+      }
+      const entries = [...backup.bookmarks, ...backup.history];
+      if (entries.length > 2000 || entries.some((entry) => {
+        if (!entry || typeof entry !== 'object') return true;
+        const item = entry as { title?: unknown; url?: unknown };
+        if (typeof item.title !== 'string' || typeof item.url !== 'string') return true;
+        try {
+          const url = new URL(item.url);
+          return url.protocol !== 'http:' && url.protocol !== 'https:';
+        } catch {
+          return true;
+        }
+      })) {
+        throw new Error('The backup contains invalid entries or exceeds the import limit.');
+      }
+      for (const item of backup.bookmarks as Array<{ title: string; url: string }>) {
+        await ipcRenderer.invoke('vyro:bookmarks:add', item);
+      }
+      for (const item of backup.history as Array<{ title: string; url: string }>) {
+        await ipcRenderer.invoke('vyro:history:add', item);
+      }
+      return { bookmarks: backup.bookmarks.length, history: backup.history.length };
+    },
+  },
   history: {
     list: () => ipcRenderer.invoke('vyro:history:list'),
     add: (entry) => ipcRenderer.invoke('vyro:history:add', entry),
@@ -68,6 +111,7 @@ const vyroApi: VyroAPI = {
     list: () => ipcRenderer.invoke('vyro:shortcuts:list'),
     add: (item) => ipcRenderer.invoke('vyro:shortcuts:add', item),
     remove: (id) => ipcRenderer.invoke('vyro:shortcuts:remove', id),
+    pinToHome: async () => false,
   },
   settings: {
     get: () => ipcRenderer.invoke('vyro:settings:get'),

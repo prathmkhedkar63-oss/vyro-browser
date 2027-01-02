@@ -14,6 +14,7 @@ import {
   Lock,
   LogOut,
   Monitor,
+  Plus,
   QrCode,
   Search,
   Settings as SettingsIcon,
@@ -178,6 +179,7 @@ export type MenuSection =
   | 'bookmarks'
   | 'history'
   | 'downloads'
+  | 'offline'
   | 'vault'
   | 'accounts'
   | 'agent'
@@ -187,6 +189,7 @@ export type MenuSection =
 interface BrowserMenuProps {
   open: boolean;
   isDesktopMode: boolean;
+  isAndroid: boolean;
   onOpenSection: (section: MenuSection) => void;
   onUtility: (action: BrowserUtilityAction) => void;
   onPanicWipe: () => void;
@@ -196,6 +199,7 @@ interface BrowserMenuProps {
 export const BrowserMenuSheet: React.FC<BrowserMenuProps> = ({
   open,
   isDesktopMode,
+  isAndroid,
   onOpenSection,
   onUtility,
   onPanicWipe,
@@ -209,6 +213,7 @@ export const BrowserMenuSheet: React.FC<BrowserMenuProps> = ({
     { label: 'Bookmarks', icon: Bookmark, action: () => onOpenSection('bookmarks') },
     { label: 'History', icon: History, action: () => onOpenSection('history') },
     { label: 'Downloads', icon: Download, action: () => onOpenSection('downloads') },
+    ...(isAndroid ? [{ label: 'Offline', icon: WifiOff, action: () => onOpenSection('offline') }] : []),
     { label: 'Vault', icon: Lock, action: () => onOpenSection('vault') },
     { label: 'AI / Agent', icon: Bot, action: () => onOpenSection('agent') },
     { label: 'Private Tab', icon: EyeOff, action: () => onOpenSection('privateTab') },
@@ -223,6 +228,8 @@ export const BrowserMenuSheet: React.FC<BrowserMenuProps> = ({
     { label: isDesktopMode ? 'Mobile Mode' : 'Desktop Mode', id: 'desktopMode', icon: Monitor },
     { label: 'QR Share', id: 'qrShare', icon: QrCode },
     { label: 'Screenshot', id: 'screenshot', icon: Camera },
+    ...(isAndroid ? [{ label: 'Save Offline', id: 'saveOffline' as const, icon: WifiOff }] : []),
+    ...(isAndroid ? [{ label: 'Add to Home', id: 'addToHome' as const, icon: Plus }] : []),
     { label: 'Share', id: 'shareSheet', icon: Share2 },
   ];
 

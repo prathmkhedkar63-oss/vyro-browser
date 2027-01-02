@@ -1,6 +1,7 @@
 package org.vyro.browser;
 
 import android.os.Bundle;
+import android.content.Intent;
 import android.view.KeyEvent;
 import android.view.View;
 import android.webkit.WebSettings;
@@ -26,6 +27,19 @@ public class MainActivity extends BridgeActivity {
             return;
         }
         super.onBackPressed();
+    }
+
+    @Override
+    public void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        VyroWebViewPlugin.handleShortcutIntent(intent);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        VyroWebViewPlugin.handleAndroidPermissionResult(requestCode);
     }
 
     @Override

@@ -77,6 +77,7 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
   const sitePaused = stats.exceptions.some((e) => e.domain === currentDomain && e.shieldsPaused);
   const shieldPaused = !stats.globalShieldsEnabled || sitePaused;
   const filterErrorCount = (diagnostics?.activeLists ?? stats.filterLists).reduce((sum, l) => sum + (l.errors ?? 0), 0);
+  const isAndroid = window.vyro.system.getPlatform() === 'android';
 
   const handlePermissionChange = async (kind: PermissionKind, decision: PermissionDecision) => {
     const next = await window.vyro.privacy.setSitePermission(currentDomain, kind, decision);
@@ -305,7 +306,9 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
                 { kind: 'location', label: 'Location', icon: MapPin },
                 { kind: 'notifications', label: 'Notifications', icon: Bell },
               ] as const
-            ).map(({ kind, label, icon: Icon }) => (
+            )
+              .filter(({ kind }) => !(isAndroid && kind === 'notifications'))
+              .map(({ kind, label, icon: Icon }) => (
               <div key={kind} className="flex items-center justify-between gap-2">
                 <span className="text-[12.5px] text-zinc-200 flex items-center gap-2">
                   <Icon className="w-3.5 h-3.5 text-zinc-500" />
@@ -327,6 +330,12 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
                 </div>
               </div>
             ))}
+
+            {isAndroid && (
+              <p className="text-[10.5px] text-zinc-500">
+                Web push notifications are not supported by Android WebView.
+              </p>
+            )}
 
             <button
               type="button"

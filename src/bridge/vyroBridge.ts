@@ -4,6 +4,7 @@ import type {
   ClosedTabEntry,
   DownloadItem,
   HistoryEntry,
+  OfflineSnapshotItem,
   PdfDocRecord,
   PermissionDecision,
   PermissionKind,
@@ -46,18 +47,48 @@ interface NativeVyroWebViewPlugin {
   setOverlaysOpen: (opts: { open: boolean }) => Promise<void>;
   setViewportInsets: (opts: { top: number; bottom: number; viewportHeight?: number }) => Promise<void>;
   execMedia: (opts: { tabId?: string; commandJson: string }) => Promise<void>;
-  addListener?: (
-    eventName: string,
-    listenerFunc: (event: {
-      tabId: string;
-      url?: string;
-      title?: string;
-      isLoading?: boolean;
-      loadProgress?: number;
-      canGoBack?: boolean;
-      canGoForward?: boolean;
-    }) => void,
-  ) => Promise<{ remove: () => void }>;
+  cancelDownload: (opts: { downloadId: number }) => Promise<{ cancelled: boolean }>;
+  openDownloads: () => Promise<void>;
+  watchDownload: (opts: { downloadId: number; filename: string; url: string; startedAt: number }) => Promise<void>;
+  setSitePermission: (opts: { domain: string; permission: PermissionKind; decision: PermissionDecision }) => Promise<void>;
+  saveOfflineSnapshot: (opts: { tabId: string; title: string; url: string }) => Promise<{ path: string; sizeBytes: number }>;
+  openOfflineSnapshot: (opts: { path: string }) => Promise<void>;
+  deleteOfflineSnapshot: (opts: { path: string }) => Promise<void>;
+  addHomeShortcut: (opts: { title: string; url: string }) => Promise<{ pinned: boolean }>;
+  consumeShortcutUrl: () => Promise<{ url?: string }>;
+  addListener?: {
+    (
+      eventName: 'vyroWebTabEvent',
+      listenerFunc: (event: {
+        tabId: string;
+        url?: string;
+        title?: string;
+        isLoading?: boolean;
+        loadProgress?: number;
+        canGoBack?: boolean;
+        canGoForward?: boolean;
+      }) => void,
+    ): Promise<{ remove: () => void }>;
+    (
+      eventName: 'vyroDownloadEvent',
+      listenerFunc: (event: {
+        id: string;
+        filename: string;
+        url: string;
+        sizeBytes: number;
+        receivedBytes: number;
+        progress: number;
+        state: DownloadItem['state'];
+        path?: string;
+        startedAt: number;
+        canPause: boolean;
+      }) => void,
+    ): Promise<{ remove: () => void }>;
+    (
+      eventName: 'vyroShortcutOpen',
+      listenerFunc: (event: { url: string }) => void,
+    ): Promise<{ remove: () => void }>;
+  };
 }
 
 interface NativeVyroLanternPlugin {
@@ -76,7 +107,7 @@ const VyroLanternNative = Capacitor.isNativePlatform()
   : null;
 
 const STORAGE_KEY = 'vyro_browser_local_state_v1';
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.8.0';
 
 interface LocalState {
   tabs: TabItem[];
@@ -86,6 +117,7 @@ interface LocalState {
   privacy: PrivacyStats;
   sitePermissions: Record<string, SitePermissions>;
   bookmarks: BookmarkItem[];
+  offlineSnapshots: OfflineSnapshotItem[];
   history: HistoryEntry[];
   downloads: DownloadItem[];
   shortcuts: ShortcutItem[];
@@ -136,6 +168,7 @@ function defaultLocalState(): LocalState {
       { id: 'bm-2', title: 'Wikipedia', url: 'https://en.wikipedia.org', createdAt: Date.now() },
       { id: 'bm-3', title: 'GitHub', url: 'https://github.com', createdAt: Date.now() },
     ],
+    offlineSnapshots: [],
     history: [
       { id: 'h-1', title: 'YouTube — Midnight Study Radio', url: 'https://www.youtube.com/watch?v=jfKfPfyJRdk', visitedAt: Date.now() - 120000 },
       { id: 'h-2', title: 'Zero-Knowledge Proof — Wikipedia', url: 'https://en.wikipedia.org/wiki/Zero-knowledge_proof', visitedAt: Date.now() - 360000 },
@@ -249,6 +282,15 @@ export function createBrowserFallbackBridge(): VyroAPI {
     VyroWebViewNative.setShieldScript({ script: buildYouTubeShieldScript() }).catch(() => {});
     VyroWebViewNative.setStreamScript({ script: buildStreamAdShieldScript() }).catch(() => {});
     VyroWebViewNative.setShieldsEnabled({ enabled: state.privacy.globalShieldsEnabled }).catch(() => {});
+    for (const sitePermissions of Object.values(state.sitePermissions)) {
+      for (const permission of ['camera', 'microphone', 'location', 'notifications'] as const) {
+        VyroWebViewNative.setSitePermission({
+          domain: sitePermissions.domain,
+          permission,
+          decision: sitePermissions[permission],
+        }).catch(() => {});
+      }
+    }
     VyroWebViewNative.addListener?.('vyroWebTabEvent', (evt) => {
       const tab = state.tabs.find((t) => t.id === evt.tabId);
       if (!tab) return;
@@ -260,6 +302,35 @@ export function createBrowserFallbackBridge(): VyroAPI {
       if (typeof evt.canGoForward === 'boolean') tab.canGoForward = evt.canGoForward;
       emitState();
     }).catch(() => {});
+    VyroWebViewNative.addListener?.('vyroDownloadEvent', (evt) => {
+      const item: DownloadItem = {
+        id: evt.id,
+        filename: evt.filename,
+        url: evt.url,
+        sizeBytes: evt.sizeBytes,
+        receivedBytes: evt.receivedBytes,
+        progress: evt.progress,
+        state: evt.state,
+        path: evt.path,
+        canPause: evt.canPause,
+        startedAt: evt.startedAt,
+      };
+      state.downloads = [item, ...state.downloads.filter((download) => download.id !== item.id)];
+      persist();
+      emitState();
+    }).catch(() => {});
+    for (const download of state.downloads) {
+      if (!download.id.startsWith('android-')) continue;
+      const downloadId = Number(download.id.slice('android-'.length));
+      if (Number.isSafeInteger(downloadId)) {
+        VyroWebViewNative.watchDownload({
+          downloadId,
+          filename: download.filename,
+          url: download.url,
+          startedAt: download.startedAt,
+        }).catch(() => {});
+      }
+    }
   }
 
   return {
@@ -546,6 +617,7 @@ export function createBrowserFallbackBridge(): VyroAPI {
         };
         current[permission] = decision;
         state.sitePermissions[domain] = current;
+        VyroWebViewNative?.setSitePermission({ domain, permission, decision }).catch(() => {});
         persist();
         return current;
       },
@@ -599,6 +671,100 @@ export function createBrowserFallbackBridge(): VyroAPI {
         return { bookmarked: true, items: state.bookmarks };
       },
     },
+    offline: {
+      list: async () => state.offlineSnapshots,
+      save: async (tabId, title, url) => {
+        const tab = state.tabs.find((item) => item.id === tabId);
+        if (!tab || tab.isPrivate) throw new Error('Offline snapshots are unavailable for this tab.');
+        if (!VyroWebViewNative) throw new Error('Offline snapshots are only available on Android.');
+        const saved = await VyroWebViewNative.saveOfflineSnapshot({ tabId, title, url });
+        const snapshot: OfflineSnapshotItem = {
+          id: `offline-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          title: title || url,
+          url,
+          savedAt: Date.now(),
+          sizeBytes: saved.sizeBytes,
+          path: saved.path,
+        };
+        state.offlineSnapshots = [snapshot, ...state.offlineSnapshots];
+        persist();
+        return snapshot;
+      },
+      open: async (id) => {
+        const snapshot = state.offlineSnapshots.find((item) => item.id === id);
+        if (!snapshot) throw new Error('Offline snapshot not found.');
+        if (!VyroWebViewNative) throw new Error('Opening offline snapshots is only available on Android.');
+        await VyroWebViewNative.openOfflineSnapshot({ path: snapshot.path });
+      },
+      remove: async (id) => {
+        const snapshot = state.offlineSnapshots.find((item) => item.id === id);
+        if (!snapshot) return;
+        if (!VyroWebViewNative) throw new Error('Deleting offline snapshots is only available on Android.');
+        await VyroWebViewNative.deleteOfflineSnapshot({ path: snapshot.path });
+        state.offlineSnapshots = state.offlineSnapshots.filter((item) => item.id !== id);
+        persist();
+      },
+    },
+    backup: {
+      export: async () => JSON.stringify({
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        bookmarks: state.bookmarks,
+        history: state.history,
+      }, null, 2),
+      import: async (json) => {
+        const parsed: unknown = JSON.parse(json);
+        if (!parsed || typeof parsed !== 'object') throw new Error('Invalid VYRO backup file.');
+        const backup = parsed as { version?: unknown; bookmarks?: unknown; history?: unknown };
+        if (backup.version !== 1 || !Array.isArray(backup.bookmarks) || !Array.isArray(backup.history)) {
+          throw new Error('Unsupported or invalid VYRO backup file.');
+        }
+        if (backup.bookmarks.length > 1000 || backup.history.length > 1000) {
+          throw new Error('The backup exceeds the 1,000-item import limit.');
+        }
+        const validateEntry = (entry: unknown): entry is { title: string; url: string } => {
+          if (!entry || typeof entry !== 'object') return false;
+          const item = entry as { title?: unknown; url?: unknown };
+          if (typeof item.title !== 'string' || typeof item.url !== 'string') return false;
+          try {
+            const parsedUrl = new URL(item.url);
+            return (parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:') && item.title.length > 0;
+          } catch {
+            return false;
+          }
+        };
+        if (!backup.bookmarks.every(validateEntry) || !backup.history.every(validateEntry)) {
+          throw new Error('The backup contains an invalid bookmark or history entry.');
+        }
+
+        const importedBookmarks = backup.bookmarks as Array<{ title: string; url: string }>;
+        const importedHistory = backup.history as Array<{ title: string; url: string; visitedAt?: number }>;
+        const existingBookmarkUrls = new Set(state.bookmarks.map((item) => item.url));
+        const newBookmarks = importedBookmarks
+          .filter((item) => !existingBookmarkUrls.has(item.url))
+          .map((item, index) => ({
+            id: `bm-import-${Date.now()}-${index}`,
+            title: item.title,
+            url: item.url,
+            createdAt: Date.now(),
+          }));
+        const existingHistoryKeys = new Set(state.history.map((item) => `${item.url}|${item.visitedAt}`));
+        const newHistory = importedHistory
+          .map((item, index) => ({
+            id: `h-import-${Date.now()}-${index}`,
+            title: item.title,
+            url: item.url,
+            visitedAt: typeof item.visitedAt === 'number' && Number.isFinite(item.visitedAt)
+              ? item.visitedAt
+              : Date.now() - index,
+          }))
+          .filter((item) => !existingHistoryKeys.has(`${item.url}|${item.visitedAt}`));
+        state.bookmarks = [...newBookmarks, ...state.bookmarks].slice(0, 1000);
+        state.history = [...newHistory, ...state.history].slice(0, 1000);
+        persist();
+        return { bookmarks: newBookmarks.length, history: newHistory.length };
+      },
+    },
     history: {
       list: async () => state.history,
       add: async (entry) => {
@@ -626,8 +792,25 @@ export function createBrowserFallbackBridge(): VyroAPI {
       },
       pause: async () => false,
       resume: async () => false,
-      cancel: async () => false,
-      showInFolder: async () => false,
+      cancel: async (id) => {
+        if (!VyroWebViewNative || !id.startsWith('android-')) return false;
+        const downloadId = Number(id.slice('android-'.length));
+        if (!Number.isSafeInteger(downloadId)) return false;
+        const { cancelled } = await VyroWebViewNative.cancelDownload({ downloadId });
+        if (cancelled) {
+          state.downloads = state.downloads.map((download) =>
+            download.id === id ? { ...download, state: 'cancelled' } : download,
+          );
+          persist();
+          emitState();
+        }
+        return cancelled;
+      },
+      showInFolder: async (id) => {
+        if (!VyroWebViewNative || !id.startsWith('android-')) return false;
+        await VyroWebViewNative.openDownloads();
+        return true;
+      },
       remove: async (id) => {
         state.downloads = state.downloads.filter((d) => d.id !== id);
         persist();
@@ -650,6 +833,11 @@ export function createBrowserFallbackBridge(): VyroAPI {
         state.shortcuts = state.shortcuts.filter((s) => s.id !== id);
         persist();
         return state.shortcuts;
+      },
+      pinToHome: async (title, url) => {
+        if (!VyroWebViewNative) return false;
+        const { pinned } = await VyroWebViewNative.addHomeShortcut({ title, url });
+        return pinned;
       },
     },
     settings: {
@@ -816,6 +1004,17 @@ export function initVyroBridge(): VyroAPI {
     return window.vyro;
   }
   const bridge = createBrowserFallbackBridge();
+  if (VyroWebViewNative?.addListener) {
+    VyroWebViewNative.addListener('vyroShortcutOpen', (event) => {
+      void bridge.tabs.create({ url: event.url, activate: true }).catch((error) => {
+        console.error('Could not open home-screen shortcut.', error);
+      });
+    }).catch((error) => console.error('Could not register home-screen shortcut listener.', error));
+    VyroWebViewNative.consumeShortcutUrl().then(({ url }) => {
+      if (url) return bridge.tabs.create({ url, activate: true });
+      return null;
+    }).catch((error) => console.error('Could not read home-screen shortcut URL.', error));
+  }
   if (VyroAudioNative?.addListener) {
     VyroAudioNative.addListener('vyroAudioAction', (evt) => {
       if (evt.action === 'play' || evt.action === 'pause' || evt.action === 'next' || evt.action === 'prev') {
