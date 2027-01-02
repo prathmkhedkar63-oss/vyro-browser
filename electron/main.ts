@@ -1,5 +1,5 @@
-import { app, BrowserWindow, ipcMain, session, WebContentsView } from 'electron';
-import { exec } from 'node:child_process';
+import { app, BrowserWindow, ipcMain, session, shell, WebContentsView } from 'electron';
+import { exec, execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,6 +30,7 @@ import { buildYouTubeShieldScript, createInitialYouTubeMediaState, mergeRelatedT
 import { buildStreamAdShieldScript } from '../src/engine/streamAdShield';
 import { checkGitHubLatestRelease } from '../src/engine/updater';
 import { hashPasscode } from '../src/engine/vaultCrypto';
+import { validateWireGuardConfig } from '../src/engine/wireGuardConfig';
 import { VyroDiskStore } from './store';
 import { getAgentStatus, setAgentPaused, startAgentServer, stopAgentServer } from './agentServer';
 import { buildActScript, buildExtractScript, buildObserveScript } from './pageAgent';
@@ -43,6 +44,7 @@ import {
 } from './ipcValidation';
 
 const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 const isMobilePreview = process.argv.includes('--mobile-preview');
 let measuredTopInset = isMobilePreview ? 132 : 96;
 let measuredBottomInset = isMobilePreview ? 74 : 74;
@@ -68,7 +70,9 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-features', 'PreloadMediaEngagementData,CalculateNativeWinOcclusion');
+app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
 app.commandLine.appendSwitch('enable-features', 'BackForwardCache,Prerender2,PreconnectToSearch');
+app.commandLine.appendSwitch('overscroll-history-navigation', '1');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-zero-copy');
@@ -302,6 +306,34 @@ function ensureTabWebView(tab: TabItem): WebContentsView {
     broadcastMedia();
   });
 
+  const sendChrome = (action: string) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('vyro:chrome-action', action);
+    }
+  };
+
+  wc.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    const mod = input.control || input.meta;
+    const k = input.key.toLowerCase();
+    if (mod && !input.shift && k === 't') { event.preventDefault(); sendChrome('newTab'); return; }
+    if (mod && input.shift && k === 't') { event.preventDefault(); sendChrome('reopenTab'); return; }
+    if (mod && k === 'w') { event.preventDefault(); sendChrome('closeTab'); return; }
+    if ((mod && k === 'l') || (input.alt && k === 'd')) { event.preventDefault(); sendChrome('omnibox'); return; }
+    if ((mod && k === 'r') || input.key === 'F5') { event.preventDefault(); wc.reload(); return; }
+    if (mod && k === 'f') { event.preventDefault(); sendChrome('findInPage'); return; }
+    if (input.alt && input.key === 'ArrowLeft') { event.preventDefault(); wc.navigationHistory.goBack(); return; }
+    if (input.alt && input.key === 'ArrowRight') { event.preventDefault(); wc.navigationHistory.goForward(); return; }
+    if (input.control && (input.key === 'Tab' || input.key === 'PageDown')) {
+      event.preventDefault();
+      sendChrome(input.shift ? 'prevTab' : 'nextTab');
+      return;
+    }
+    if (input.control && input.key === 'PageUp') { event.preventDefault(); sendChrome('prevTab'); return; }
+    if (input.key === 'F11' && mainWindow) { event.preventDefault(); mainWindow.setFullScreen(!mainWindow.isFullScreen()); return; }
+    if (input.key === 'Escape') { sendChrome('escape'); }
+  });
+
   wc.setWindowOpenHandler(({ url }) => {
     const isOAuthPopup = /^https:\/\/(?:accounts\.google\.com|github\.com|login\.microsoftonline\.com|appleid\.apple\.com|auth0\.com)\//i.test(url) || url === 'about:blank';
     if (isOAuthPopup) {
@@ -346,6 +378,14 @@ const CHROME_MOBILE_UA =
 function attachNetworkFilter(partitionName: string): void {
   const ses = session.fromPartition(partitionName);
   ses.setUserAgent(isMobilePreview ? CHROME_MOBILE_UA : CHROME_DESKTOP_UA);
+  ses.webRequest.onBeforeSendHeaders((details, callback) => {
+    const headers = { ...details.requestHeaders };
+    headers['User-Agent'] = isMobilePreview ? CHROME_MOBILE_UA : CHROME_DESKTOP_UA;
+    headers['Sec-CH-UA'] = '"Not:A-Brand";v="24", "Chromium";v="134", "Google Chrome";v="134"';
+    headers['Sec-CH-UA-Mobile'] = isMobilePreview ? '?1' : '?0';
+    headers['Sec-CH-UA-Platform'] = isMobilePreview ? '"Android"' : '"Windows"';
+    callback({ requestHeaders: headers });
+  });
   ses.webRequest.onBeforeRequest((details, callback) => {
     const reqUrl = details.url;
     // Fast-path: bypass JS URL allocation for safe data:/blob:/vyro: and common CDN media chunks
@@ -686,6 +726,113 @@ function registerIpcHandlers(): void {
   handle('vyro:tabs:getMediaState', () => mediaState);
   handle('vyro:tabs:getRelatedMedia', () => mediaState.queue);
 
+  const vpnConfigPath = path.join(app.getPath('userData'), 'wireguard', 'vyro.conf');
+  const vpnServiceName = 'WireGuardTunnel$vyro';
+  const powershellLiteral = (value: string) => `'${value.replace(/'/g, "''")}'`;
+  const windowsArgument = (value: string) => `"${value.replace(/"/g, '""')}"`;
+
+  const findWireGuardExecutable = (): string | null => {
+    if (process.platform !== 'win32') return null;
+    const candidates = [
+      process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'WireGuard', 'wireguard.exe'),
+      process.env['ProgramFiles(x86)'] && path.join(process.env['ProgramFiles(x86)'], 'WireGuard', 'wireguard.exe'),
+    ].filter((candidate): candidate is string => Boolean(candidate));
+    return candidates.find((candidate) => fs.existsSync(candidate)) ?? null;
+  };
+
+  const getVpnServiceState = async (): Promise<'running' | 'stopped' | 'missing'> => {
+    const script = `$service = Get-Service -Name ${powershellLiteral(vpnServiceName)} -ErrorAction SilentlyContinue; if ($null -eq $service) { 'Missing' } else { $service.Status.ToString() }`;
+    const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      windowsHide: true,
+      timeout: 10000,
+    });
+    const state = stdout.trim().toLowerCase();
+    if (state === 'running') return 'running';
+    if (state === 'stopped') return 'stopped';
+    if (state === 'missing' || !state) return 'missing';
+    throw new Error(`Unexpected WireGuard service state: ${state}`);
+  };
+
+  const runElevatedWireGuard = async (executable: string, args: string[]): Promise<void> => {
+    const argumentLine = args.map(windowsArgument).join(' ');
+    const script = `$ErrorActionPreference = 'Stop'; $process = Start-Process -FilePath ${powershellLiteral(executable)} -ArgumentList ${powershellLiteral(argumentLine)} -Verb RunAs -Wait -PassThru; exit $process.ExitCode`;
+    const encodedScript = Buffer.from(script, 'utf16le').toString('base64');
+    await execFileAsync(
+      'powershell.exe',
+      ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encodedScript],
+      { windowsHide: true, timeout: 60000 },
+    );
+  };
+
+  const getVpnStatus = async () => {
+    if (process.platform !== 'win32') {
+      return {
+        platformSupported: false,
+        configured: false,
+        connected: false,
+        clientInstalled: false,
+        serviceInstalled: false,
+        message: 'WireGuard VPN is supported in the Windows desktop app and Android APK.',
+      };
+    }
+
+    const serviceState = await getVpnServiceState();
+    const clientInstalled = Boolean(findWireGuardExecutable());
+    return {
+      platformSupported: true,
+      configured: fs.existsSync(vpnConfigPath),
+      connected: serviceState === 'running',
+      clientInstalled,
+      serviceInstalled: serviceState !== 'missing',
+      message: clientInstalled ? undefined : 'Install the official WireGuard for Windows app to connect.',
+    };
+  };
+
+  handle('vyro:vpn:getStatus', getVpnStatus);
+
+  handle('vyro:vpn:saveConfig', async (_e, config: string) => {
+    if (typeof config !== 'string') throw new Error('WireGuard configuration must be text.');
+    validateWireGuardConfig(config);
+    if (process.platform !== 'win32') throw new Error('WireGuard config import is unavailable on this desktop platform.');
+    const serviceState = await getVpnServiceState();
+    if (serviceState === 'running') throw new Error('Disconnect the VPN before replacing its configuration.');
+
+    const executable = findWireGuardExecutable();
+    if (serviceState === 'stopped') {
+      if (!executable) throw new Error('Install WireGuard for Windows before replacing the saved tunnel.');
+      await runElevatedWireGuard(executable, ['/uninstalltunnelservice', 'vyro']);
+    }
+
+    fs.mkdirSync(path.dirname(vpnConfigPath), { recursive: true });
+    fs.writeFileSync(vpnConfigPath, config, { encoding: 'utf8', mode: 0o600 });
+    return getVpnStatus();
+  });
+
+  handle('vyro:vpn:setEnabled', async (_e, enabled: boolean) => {
+    if (typeof enabled !== 'boolean') throw new Error('VPN enabled must be true or false.');
+    if (process.platform !== 'win32') throw new Error('WireGuard VPN is not supported on this desktop platform.');
+
+    const executable = findWireGuardExecutable();
+    if (!executable) throw new Error('Install the official WireGuard for Windows app to connect.');
+    const serviceState = await getVpnServiceState();
+    if (enabled) {
+      if (!fs.existsSync(vpnConfigPath)) throw new Error('Import a WireGuard .conf supplied by your VPN provider first.');
+      if (serviceState === 'running') return getVpnStatus();
+      if (serviceState === 'stopped') {
+        await runElevatedWireGuard(executable, ['/uninstalltunnelservice', 'vyro']);
+      }
+      await runElevatedWireGuard(executable, ['/installtunnelservice', vpnConfigPath]);
+      const status = await getVpnStatus();
+      if (!status.connected) throw new Error('WireGuard did not start the tunnel. Check the imported config and try again.');
+      return status;
+    }
+
+    if (serviceState !== 'missing') {
+      await runElevatedWireGuard(executable, ['/uninstalltunnelservice', 'vyro']);
+    }
+    return getVpnStatus();
+  });
+
   handle('vyro:tabs:saveAsPdf', async (_e, tabId?: string) => {
     const tab = tabs.find((t) => t.id === (tabId ?? activeTabId ?? ''));
     const view = tabViews.get(tabId ?? activeTabId ?? '');
@@ -807,6 +954,15 @@ function registerIpcHandlers(): void {
     }
   });
   ipcMain.on('vyro:chrome-action', (_event, action: string) => {
+    const activeView = tabViews.get(activeTabId ?? '');
+    if (action === 'back' && activeView && activeView.webContents.navigationHistory.canGoBack()) {
+      activeView.webContents.navigationHistory.goBack();
+      return;
+    }
+    if (action === 'forward' && activeView && activeView.webContents.navigationHistory.canGoForward()) {
+      activeView.webContents.navigationHistory.goForward();
+      return;
+    }
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('vyro:chrome-action', action);
     }
@@ -1138,6 +1294,11 @@ function registerIpcHandlers(): void {
   });
 
   handle('vyro:system:checkBundleUpdated', () => ({ stale: isMobileBundleStale() }));
+
+  handle('vyro:system:openExternal', (_e, url: string) => {
+    if (isSafeNavigableUrl(url)) return shell.openExternal(url);
+    return Promise.resolve();
+  });
 
   handle('vyro:system:minimizeWindow', () => {
     mainWindow?.minimize();

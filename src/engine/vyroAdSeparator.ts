@@ -1052,6 +1052,11 @@ export function buildTwinCoreRuntimeScript(): string {
 
       if (!player || !video) return;
 
+      const onWatchNow = location.pathname.indexOf('/watch') === 0 || location.pathname.indexOf('/shorts') === 0;
+      if (onWatchNow && !state.postAdReloaded && player.querySelector('.ytp-error-content-wrap-reason')) {
+        if (triggerPostAdReload('ytp-error-recover')) return;
+      }
+
       // Graceful Safe Mode: if a native HTML5 video element error occurs, drop cosmetic CSS cleanly
       if (video.error) {
         window.__vyroYTSafeMode = 1;

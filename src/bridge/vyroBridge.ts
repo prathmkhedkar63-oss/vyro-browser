@@ -14,6 +14,7 @@ import type {
   VaultItem,
   VyroAPI,
   VyroSettings,
+  VpnStatus,
   YouTubeMediaState,
 } from '../shared/types';
 import { computeTabGradient, extractDomain, getDefaultFilterLists, normalizeBrowserUrl } from '../engine/filterEngine';
@@ -59,6 +60,12 @@ interface NativeVyroWebViewPlugin {
   ) => Promise<{ remove: () => void }>;
 }
 
+interface NativeVyroVpnPlugin {
+  getStatus: () => Promise<VpnStatus>;
+  saveConfig: (options: { config: string }) => Promise<VpnStatus>;
+  setEnabled: (options: { enabled: boolean }) => Promise<VpnStatus>;
+}
+
 const VyroAudioNative = Capacitor.isNativePlatform()
   ? registerPlugin<NativeVyroAudioPlugin>('VyroAudio')
   : null;
@@ -66,9 +73,10 @@ const VyroAudioNative = Capacitor.isNativePlatform()
 const VyroWebViewNative = Capacitor.isNativePlatform()
   ? registerPlugin<NativeVyroWebViewPlugin>('VyroWebView')
   : null;
+const VyroVpnNative = Capacitor.isNativePlatform() ? registerPlugin<NativeVyroVpnPlugin>('VyroVpn') : null;
 
 const STORAGE_KEY = 'vyro_browser_local_state_v1';
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.6.0';
 
 interface LocalState {
   tabs: TabItem[];
@@ -195,6 +203,14 @@ export function createBrowserFallbackBridge(): VyroAPI {
   let vaultUnlocked = false;
   const stateListeners = new Set<(payload: { tabs: TabItem[]; activeTabId: string | null }) => void>();
   const mediaListeners = new Set<(media: YouTubeMediaState) => void>();
+  const unsupportedVpnStatus: VpnStatus = {
+    platformSupported: false,
+    configured: false,
+    connected: false,
+    clientInstalled: false,
+    serviceInstalled: false,
+    message: 'WireGuard VPN is available in the Windows desktop app and Android APK.',
+  };
 
   const persist = () => {
     try {
@@ -238,6 +254,17 @@ export function createBrowserFallbackBridge(): VyroAPI {
   }
 
   return {
+    vpn: {
+      getStatus: async () => (VyroVpnNative ? VyroVpnNative.getStatus() : unsupportedVpnStatus),
+      saveConfig: async (config) => {
+        if (!VyroVpnNative) throw new Error(unsupportedVpnStatus.message);
+        return VyroVpnNative.saveConfig({ config });
+      },
+      setEnabled: async (enabled) => {
+        if (!VyroVpnNative) throw new Error(unsupportedVpnStatus.message);
+        return VyroVpnNative.setEnabled({ enabled });
+      },
+    },
     tabs: {
       list: async () => [...state.tabs],
       getActiveId: async () => state.activeTabId,
@@ -746,6 +773,9 @@ export function createBrowserFallbackBridge(): VyroAPI {
       isMobilePreview: () => false,
       refreshMobileBundle: async () => {
         window.location.reload();
+      },
+      openExternal: async (url) => {
+        window.open(url, '_blank', 'noopener,noreferrer');
       },
       setOverlaysOpen: async (open) => {
         await VyroWebViewNative?.setOverlaysOpen({ open }).catch(() => {});

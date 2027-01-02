@@ -221,6 +221,21 @@ export interface HeliosStatsSummary {
   deltaHits: number;
   memoryPages: number;
   macroCount: number;
+  vpn: {
+    connected: boolean;
+    server: string;
+    dataUsedMb: number;
+    latencyMs: number;
+  };
+}
+
+export interface VpnStatus {
+  platformSupported: boolean;
+  configured: boolean;
+  connected: boolean;
+  clientInstalled: boolean;
+  serviceInstalled: boolean;
+  message?: string;
 }
 
 export type BrowserUtilityAction =
@@ -237,6 +252,11 @@ export type BrowserUtilityAction =
   | 'shareSheet';
 
 export interface VyroAPI {
+  vpn: {
+    getStatus: () => Promise<VpnStatus>;
+    saveConfig: (config: string) => Promise<VpnStatus>;
+    setEnabled: (enabled: boolean) => Promise<VpnStatus>;
+  };
   tabs: {
     list: () => Promise<TabItem[]>;
     getActiveId: () => Promise<string | null>;
@@ -330,6 +350,7 @@ export interface VyroAPI {
     checkBundleUpdated?: () => Promise<{ stale: boolean }>;
     minimizeWindow?: () => Promise<void>;
     closeWindow?: () => Promise<void>;
+    openExternal?: (url: string) => Promise<void>;
     setOverlaysOpen?: (open: boolean) => Promise<void>;
     setViewportInsets?: (insets: { top: number; bottom: number; viewportHeight?: number }) => Promise<void>;
     getAgentStatus?: () => Promise<{ enabled: boolean; paused: boolean; recentCount: number; lastActionLabel: string }>;

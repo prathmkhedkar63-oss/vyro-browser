@@ -317,6 +317,32 @@ public class VyroWebViewPlugin extends Plugin {
             }
         });
 
+        final float edgeSlop = dpToPx(28);
+        final float minSwipePx = dpToPx(72);
+        final float maxVertPx = dpToPx(48);
+        final float[] touchStart = new float[]{-1f, -1f};
+        wv.setOnTouchListener((v, ev) -> {
+            if (ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+                touchStart[0] = ev.getX();
+                touchStart[1] = ev.getY();
+            } else if (ev.getActionMasked() == android.view.MotionEvent.ACTION_UP && touchStart[0] >= 0f) {
+                float dx = ev.getX() - touchStart[0];
+                float dy = Math.abs(ev.getY() - touchStart[1]);
+                int w = v.getWidth();
+                boolean fromLeft = touchStart[0] <= edgeSlop;
+                boolean fromRight = w > 0 && touchStart[0] >= (w - edgeSlop);
+                touchStart[0] = -1f;
+                if (dy <= maxVertPx) {
+                    if (fromLeft && dx >= minSwipePx && wv.canGoBack()) {
+                        wv.goBack();
+                    } else if (fromRight && dx <= -minSwipePx && wv.canGoForward()) {
+                        wv.goForward();
+                    }
+                }
+            }
+            return false;
+        });
+
         if (isPrivate) privateTabIds.add(tabId);
         tabWebViews.put(tabId, wv);
         if (hostContainer != null) {

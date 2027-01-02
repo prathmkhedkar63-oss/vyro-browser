@@ -2,6 +2,11 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { TabItem, VyroAPI, YouTubeMediaState } from '../src/shared/types';
 
 const vyroApi: VyroAPI = {
+  vpn: {
+    getStatus: () => ipcRenderer.invoke('vyro:vpn:getStatus'),
+    saveConfig: (config) => ipcRenderer.invoke('vyro:vpn:saveConfig', config),
+    setEnabled: (enabled) => ipcRenderer.invoke('vyro:vpn:setEnabled', enabled),
+  },
   tabs: {
     list: () => ipcRenderer.invoke('vyro:tabs:list'),
     getActiveId: () => ipcRenderer.invoke('vyro:tabs:getActiveId'),
@@ -97,6 +102,7 @@ const vyroApi: VyroAPI = {
     checkBundleUpdated: () => ipcRenderer.invoke('vyro:system:checkBundleUpdated'),
     minimizeWindow: () => ipcRenderer.invoke('vyro:system:minimizeWindow'),
     closeWindow: () => ipcRenderer.invoke('vyro:system:closeWindow'),
+    openExternal: (url: string) => ipcRenderer.invoke('vyro:system:openExternal', url),
     setOverlaysOpen: (open: boolean) => ipcRenderer.invoke('vyro:ui:setOverlaysOpen', open),
     setViewportInsets: (insets: { top: number; bottom: number }) =>
       ipcRenderer.invoke('vyro:ui:setViewportInsets', insets),

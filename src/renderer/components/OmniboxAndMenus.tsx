@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useState } from 'react';
+﻿import React, { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   ArrowRight,
@@ -31,6 +31,7 @@ import type {
   ReleaseUpdateInfo,
   SearchEngineId,
   VyroSettings,
+  VpnStatus,
 } from '../../shared/types';
 import { ShieldBadge } from './VyroLogo';
 import { SiteFavicon } from './SiteFavicon';
@@ -301,6 +302,25 @@ interface SettingsSheetProps {
 export const SettingsSheet: React.FC<SettingsSheetProps> = ({ open, settings, onUpdate, onClose }) => {
   const [updateInfo, setUpdateInfo] = useState<ReleaseUpdateInfo | null>(null);
   const [checking, setChecking] = useState(false);
+  const [vpnStatus, setVpnStatus] = useState<VpnStatus | null>(null);
+  const [vpnBusy, setVpnBusy] = useState(false);
+  const [vpnError, setVpnError] = useState('');
+  const vpnFileInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    window.vyro.vpn.getStatus()
+      .then((status) => {
+        if (active) setVpnStatus(status);
+      })
+      .catch((error: unknown) => {
+        if (active) setVpnError(error instanceof Error ? error.message : String(error));
+      });
+    return () => {
+      active = false;
+    };
+  }, [open]);
 
   if (!open) return null;
 
@@ -311,6 +331,34 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({ open, settings, on
       setUpdateInfo(res);
     } finally {
       setChecking(false);
+    }
+  };
+
+  const importVpnConfig = async (file?: File) => {
+    if (!file) return;
+    setVpnBusy(true);
+    setVpnError('');
+    try {
+      const status = await window.vyro.vpn.saveConfig(await file.text());
+      setVpnStatus(status);
+    } catch (error) {
+      setVpnError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setVpnBusy(false);
+      if (vpnFileInput.current) vpnFileInput.current.value = '';
+    }
+  };
+
+  const setVpnEnabled = async () => {
+    if (!vpnStatus) return;
+    setVpnBusy(true);
+    setVpnError('');
+    try {
+      setVpnStatus(await window.vyro.vpn.setEnabled(!vpnStatus.connected));
+    } catch (error) {
+      setVpnError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setVpnBusy(false);
     }
   };
 
@@ -336,6 +384,68 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({ open, settings, on
         <div className="vx-panel rounded-lg p-3.5 flex flex-col gap-2">
           <span className="vx-mono text-[10px] uppercase tracking-[0.12em] text-zinc-500">Default Search Engine</span>
           <SearchEngineSlider value={settings.searchEngine} onChange={(searchEngine) => onUpdate({ searchEngine })} compact />
+        </div>
+
+        <div className="vx-panel rounded-lg p-3.5 flex flex-col gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <span className="text-[12.5px] font-medium text-zinc-100">WireGuard VPN</span>
+              <p className="vx-mono text-[10.5px] text-zinc-500">
+                {vpnStatus?.connected ? 'Connected system-wide' : vpnStatus?.configured ? 'Configuration ready' : 'No configuration imported'}
+              </p>
+            </div>
+            <span className={`vx-mono text-[10px] uppercase ${vpnStatus?.connected ? 'text-[#3ee6c1]' : 'text-zinc-500'}`}>
+              {vpnStatus?.connected ? 'Connected' : vpnStatus ? 'Disconnected' : 'Checking'}
+            </span>
+          </div>
+          <p className="text-[11px] leading-relaxed text-zinc-400">
+            Import a WireGuard .conf from your VPN provider. VYRO does not provide VPN servers or free bandwidth; the tunnel
+            affects device traffic, not only browser tabs.
+          </p>
+          <input
+            ref={vpnFileInput}
+            type="file"
+            accept=".conf,text/plain"
+            aria-label="Import WireGuard configuration"
+            className="hidden"
+            onChange={(event) => void importVpnConfig(event.target.files?.[0])}
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => vpnFileInput.current?.click()}
+              disabled={vpnBusy || !vpnStatus?.platformSupported || vpnStatus.connected}
+              className="vx-panel-2 rounded-md px-2.5 py-2 text-[11.5px] text-zinc-200 disabled:opacity-40"
+            >
+              Import .conf
+            </button>
+            <button
+              type="button"
+              onClick={() => void setVpnEnabled()}
+              disabled={
+                vpnBusy ||
+                !vpnStatus?.platformSupported ||
+                (!vpnStatus.connected && (!vpnStatus.configured || !vpnStatus.clientInstalled))
+              }
+              className="vx-btn-primary rounded-md px-2.5 py-2 text-[11.5px] font-medium disabled:opacity-40"
+            >
+              {vpnBusy ? 'Working...' : vpnStatus?.connected ? 'Disconnect' : 'Connect'}
+            </button>
+          </div>
+          {vpnStatus?.platformSupported && !vpnStatus.clientInstalled && (
+            <button
+              type="button"
+              onClick={() => void window.vyro.system.openExternal?.('https://www.wireguard.com/install/')}
+              className="text-left text-[11px] text-[#3ee6c1] hover:underline"
+            >
+              Install WireGuard for Windows
+            </button>
+          )}
+          {vpnStatus?.message && <p className="text-[11px] text-zinc-400">{vpnStatus.message}</p>}
+          {vpnError && <p role="alert" className="text-[11px] text-red-300 break-words">{vpnError}</p>}
+          {vpnStatus?.platformSupported && vpnStatus.serviceInstalled && !vpnStatus.connected && (
+            <p className="text-[10.5px] text-amber-300">A stopped VYRO tunnel service is installed and will be replaced on connect.</p>
+          )}
         </div>
 
         <div className="vx-panel rounded-lg p-3.5 flex flex-col gap-2.5">
@@ -597,8 +707,15 @@ export const AccountsSheet: React.FC<AccountsSheetProps> = ({
         </div>
 
         <p className="vx-mono text-[10px] text-zinc-500">
-          OAuth popups & cookies are preserved cleanly while global shields remain active.
+          OAuth popups & cookies stay preserved. If Google flags an embedded session, open in your system browser:
         </p>
+        <button
+          type="button"
+          onClick={() => window.vyro?.system?.openExternal?.('https://accounts.google.com/')}
+          className="vx-panel-2 hover:border-white/25 w-full py-1.5 rounded-md vx-mono text-[10.5px] text-zinc-300"
+        >
+          Open Google Sign-In in System Browser
+        </button>
       </div>
     </div>
   );

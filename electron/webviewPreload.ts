@@ -1,8 +1,44 @@
 import { ipcRenderer, webFrame } from 'electron';
 
-// Layer 1 (ghostery/adblocker#5862 fix): inject YouTube Shield + Electron SDR codec guard synchronously
-// at document_start into the page's Main World BEFORE inline <script> tags execute.
-// Declining VP9.2 (HDR10), Dolby Vision, HEVC, and 8K AV1 forces smooth SDR VP9/H.264 playback in desktop preview.
+// Mask Electron navigator fingerprints + apply Google Chrome 134 Client Hints at document_start
+const CHROME_CLIENT_HINTS_PATCH = `(() => {
+  if (window.__vyroUaDataPatched) return;
+  window.__vyroUaDataPatched = true;
+  try {
+    Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false, configurable: true });
+  } catch {}
+  try {
+    const brands = [
+      { brand: 'Not:A-Brand', version: '24' },
+      { brand: 'Chromium', version: '134' },
+      { brand: 'Google Chrome', version: '134' },
+    ];
+    const fullList = [
+      { brand: 'Not:A-Brand', version: '24.0.0.0' },
+      { brand: 'Chromium', version: '134.0.6998.165' },
+      { brand: 'Google Chrome', version: '134.0.6998.165' },
+    ];
+    const uaData = {
+      brands,
+      mobile: /Android|Mobile/i.test(navigator.userAgent),
+      platform: /Android/i.test(navigator.userAgent) ? 'Android' : 'Windows',
+      getHighEntropyValues: async (hints) => {
+        const out = { brands, mobile: /Android|Mobile/i.test(navigator.userAgent), platform: /Android/i.test(navigator.userAgent) ? 'Android' : 'Windows' };
+        if (Array.isArray(hints)) {
+          if (hints.includes('fullVersionList')) out.fullVersionList = fullList;
+          if (hints.includes('platformVersion')) out.platformVersion = /Android/i.test(navigator.userAgent) ? '15.0.0' : '15.0.0';
+          if (hints.includes('architecture')) out.architecture = 'x86';
+          if (hints.includes('bitness')) out.bitness = '64';
+          if (hints.includes('uaFullVersion')) out.uaFullVersion = '134.0.6998.165';
+        }
+        return out;
+      },
+      toJSON: () => ({ brands, mobile: /Android|Mobile/i.test(navigator.userAgent), platform: /Android/i.test(navigator.userAgent) ? 'Android' : 'Windows' }),
+    };
+    Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => uaData, configurable: true });
+  } catch {}
+})();`;
+
 const DESKTOP_SDR_CODEC_GUARD = `(() => {
   if (window.__vyroCodecGuardActive) return;
   window.__vyroCodecGuardActive = true;
@@ -27,6 +63,14 @@ const DESKTOP_SDR_CODEC_GUARD = `(() => {
   }
 })();`;
 
+if (typeof location !== 'undefined' && /^https?:$/.test(location.protocol)) {
+  try {
+    void webFrame.executeJavaScript(CHROME_CLIENT_HINTS_PATCH, true);
+  } catch {
+    // Ignore restricted contexts
+  }
+}
+
 if (typeof location !== 'undefined' && /(^|\.)youtube\.com$/i.test(location.hostname)) {
   try {
     void webFrame.executeJavaScript(DESKTOP_SDR_CODEC_GUARD, true);
@@ -35,7 +79,7 @@ if (typeof location !== 'undefined' && /(^|\.)youtube\.com$/i.test(location.host
       void webFrame.executeJavaScript(script, true);
     }
   } catch {
-    // Fallback injection also runs from main process on dom-ready
+    // Fallback injection runs from main process
   }
 }
 
@@ -58,7 +102,6 @@ function hideDesktopScrollbars(): void {
   (document.head || document.documentElement)?.appendChild(style);
 }
 
-// Runs inside rendered web tab views (isolated sandboxed preload: only 'electron' require is permitted)
 function attachScrollReporter(): void {
   let lastY = window.scrollY;
   let lastSentAt = 0;
@@ -79,148 +122,60 @@ function attachScrollReporter(): void {
   );
 }
 
-// Tiny floating iOS Liquid Glass pill + circular Music button rendered directly over webpage (zero black bottom bar)
-// Built strictly with createElement / textContent to comply with YouTube Trusted Types.
-let pillHost: HTMLDivElement | null = null;
-let domainSpan: HTMLSpanElement | null = null;
-let tabSpan: HTMLSpanElement | null = null;
+// Two-finger trackpad horizontal swipe Back/Forward when not horizontally scrolling inside an overflow container
+function attachTrackpadSwipe(): void {
+  let accumX = 0;
+  let lastEventAt = 0;
+  let cooldownUntil = 0;
 
-function ensureFloatingPill(): void {
-  if (pillHost || !document.documentElement) return;
-  const host = document.createElement('div');
-  host.id = 'vyro-ios-floating-pill-host';
-  host.style.cssText =
-    'position:fixed;left:0;right:0;bottom:10px;display:none;justify-content:center;align-items:center;gap:8px;pointer-events:none;z-index:2147483647;';
-
-  const shadow = host.attachShadow({ mode: 'closed' });
-  const style = document.createElement('style');
-  style.textContent = `
-    .pill, .music {
-      pointer-events: auto;
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      height: 32px;
-      background: rgba(24, 26, 34, 0.74);
-      backdrop-filter: blur(28px) saturate(180%);
-      -webkit-backdrop-filter: blur(28px) saturate(180%);
-      border: 1px solid rgba(255, 255, 255, 0.22);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 10px 28px -8px rgba(0, 0, 0, 0.85);
-      color: #f5f7fa;
-      font: 500 12px/1 -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
-      border-radius: 999px;
-      cursor: pointer;
+  const canScrollHoriz = (target: EventTarget | null, dx: number): boolean => {
+    let cur = target instanceof HTMLElement ? target : null;
+    while (cur && cur !== document.documentElement) {
+      if (cur.scrollWidth > cur.clientWidth + 4) {
+        if (dx < 0 && cur.scrollLeft > 2) return true;
+        if (dx > 0 && cur.scrollLeft + cur.clientWidth < cur.scrollWidth - 2) return true;
+      }
+      cur = cur.parentElement;
     }
-    .pill { padding: 0 12px; }
-    .music { width: 32px; justify-content: center; padding: 0; color: #a5f3fc; font-size: 14px; }
-    .domain { max-width: 132px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .lock { color: #a5f3fc; font-size: 11px; }
-    .count { color: rgba(255,255,255,0.75); font-variant-numeric: tabular-nums; }
-    .chev { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.85)) drop-shadow(0 0 6px rgba(165,243,252,0.35)); transition: transform 160ms ease; }
-    .pill:active .chev { transform: translateY(-1px) scale(0.92); }
-    button { all: unset; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
-  `;
+    return false;
+  };
 
-  const pill = document.createElement('div');
-  pill.className = 'pill';
+  window.addEventListener(
+    'wheel',
+    (e: WheelEvent) => {
+      const now = Date.now();
+      if (now < cooldownUntil) return;
+      if (now - lastEventAt > 240) accumX = 0;
+      lastEventAt = now;
 
-  const domainBtn = document.createElement('button');
-  domainBtn.type = 'button';
-  const lock = document.createElement('span');
-  lock.className = 'lock';
-  lock.textContent = '🔒';
-  domainSpan = document.createElement('span');
-  domainSpan.className = 'domain';
-  domainSpan.textContent = location.hostname.replace(/^www\./, '');
-  domainBtn.appendChild(lock);
-  domainBtn.appendChild(domainSpan);
-  domainBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    ipcRenderer.send('vyro:chrome-action', 'omnibox');
-  });
-
-  const expandBtn = document.createElement('button');
-  expandBtn.type = 'button';
-  tabSpan = document.createElement('span');
-  tabSpan.className = 'count';
-  tabSpan.textContent = '1';
-  const chev = document.createElement('span');
-  chev.className = 'chev';
-  const svgNS = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(svgNS, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('width', '15');
-  svg.setAttribute('height', '15');
-  svg.setAttribute('fill', 'none');
-  const defs = document.createElementNS(svgNS, 'defs');
-  const grad = document.createElementNS(svgNS, 'linearGradient');
-  grad.setAttribute('id', 'vyro-arrow-3d');
-  grad.setAttribute('x1', '0%');
-  grad.setAttribute('y1', '0%');
-  grad.setAttribute('x2', '100%');
-  grad.setAttribute('y2', '100%');
-  const s1 = document.createElementNS(svgNS, 'stop');
-  s1.setAttribute('offset', '0%');
-  s1.setAttribute('stop-color', '#ffffff');
-  const s2 = document.createElementNS(svgNS, 'stop');
-  s2.setAttribute('offset', '55%');
-  s2.setAttribute('stop-color', '#a5f3fc');
-  const s3 = document.createElementNS(svgNS, 'stop');
-  s3.setAttribute('offset', '100%');
-  s3.setAttribute('stop-color', '#38bdf8');
-  grad.appendChild(s1);
-  grad.appendChild(s2);
-  grad.appendChild(s3);
-  defs.appendChild(grad);
-  const path = document.createElementNS(svgNS, 'path');
-  path.setAttribute('d', 'M12 4L4.5 14.5H9.5V20H14.5V14.5H19.5L12 4Z');
-  path.setAttribute('fill', 'url(#vyro-arrow-3d)');
-  path.setAttribute('stroke', 'rgba(255,255,255,0.65)');
-  path.setAttribute('stroke-width', '0.9');
-  path.setAttribute('stroke-linejoin', 'round');
-  svg.appendChild(defs);
-  svg.appendChild(path);
-  chev.appendChild(svg);
-  expandBtn.appendChild(tabSpan);
-  expandBtn.appendChild(chev);
-  expandBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    ipcRenderer.send('vyro:chrome-action', 'expandDock');
-  });
-
-  pill.appendChild(domainBtn);
-  pill.appendChild(expandBtn);
-
-  const musicBtn = document.createElement('button');
-  musicBtn.type = 'button';
-  musicBtn.className = 'music';
-  musicBtn.textContent = '♫';
-  musicBtn.title = 'Open YouTube Music Deck';
-  musicBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    ipcRenderer.send('vyro:chrome-action', 'dj');
-  });
-
-  shadow.appendChild(style);
-  shadow.appendChild(pill);
-  shadow.appendChild(musicBtn);
-  document.documentElement.appendChild(host);
-  pillHost = host;
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.6 && Math.abs(e.deltaX) >= 6) {
+        if (canScrollHoriz(e.target, e.deltaX)) {
+          accumX = 0;
+          return;
+        }
+        accumX += e.deltaX;
+        if (accumX <= -120) {
+          accumX = 0;
+          cooldownUntil = now + 700;
+          ipcRenderer.send('vyro:chrome-action', 'back');
+        } else if (accumX >= 120) {
+          accumX = 0;
+          cooldownUntil = now + 700;
+          ipcRenderer.send('vyro:chrome-action', 'forward');
+        }
+      } else if (Math.abs(e.deltaY) > 12) {
+        accumX = 0;
+      }
+    },
+    { passive: true },
+  );
 }
-
-ipcRenderer.on('vyro:dock-sync', (_evt, data: { domain?: string; tabCount?: number; compact?: boolean }) => {
-  ensureFloatingPill();
-  if (!pillHost) return;
-  if (domainSpan && data?.domain) domainSpan.textContent = data.domain;
-  if (tabSpan && typeof data?.tabCount === 'number') tabSpan.textContent = String(data.tabCount);
-  pillHost.style.display = data?.compact ? 'flex' : 'none';
-});
 
 if (typeof window !== 'undefined') {
   const initHooks = () => {
     hideDesktopScrollbars();
     attachScrollReporter();
-    ensureFloatingPill();
+    attachTrackpadSwipe();
   };
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initHooks, { once: true });

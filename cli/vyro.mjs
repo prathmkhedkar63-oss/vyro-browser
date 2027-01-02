@@ -88,6 +88,7 @@ if (cmd === 'mcp') {
     if (store && res.output) {
       store.indexHeliosPage(res.finalUrl || res.url, res.finalUrl || res.url, res.output);
       store.recordHeliosSavings(res.output.length * 3, res.output.length, 'fastlane');
+      store.flushHeliosStoreSync();
     }
     if (hasFlag('--json')) console.log(JSON.stringify(res, null, 2));
     else process.stdout.write(`${res.output || ''}\n`);
