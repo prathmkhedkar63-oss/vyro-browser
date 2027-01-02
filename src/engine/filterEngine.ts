@@ -46,6 +46,20 @@ const TRACKER_DOMAIN_RULES = [
   'analytics.tiktok.com',
 ] as const;
 
+const AD_DOMAIN_SET: ReadonlySet<string> = new Set(AD_DOMAIN_RULES);
+const TRACKER_DOMAIN_SET: ReadonlySet<string> = new Set(TRACKER_DOMAIN_RULES);
+
+function hostMatchesSet(hostname: string, set: ReadonlySet<string>): boolean {
+  let cur = hostname;
+  while (cur) {
+    if (set.has(cur)) return true;
+    const dot = cur.indexOf('.');
+    if (dot === -1) break;
+    cur = cur.slice(dot + 1);
+  }
+  return false;
+}
+
 export const BUILTIN_YOUTUBE_RULES_TEXT = `
 ! VYRO YouTube Shield (Native Mode) — Preserves video streams, captions, playlists, and Google Auth
 ||ads.youtube.com^
@@ -75,6 +89,20 @@ export function isYouTubeSessionCookie(domain: string | undefined | null): boole
   if (!domain) return false;
   const clean = domain.toLowerCase().replace(/^\./, '');
   return clean === 'youtube.com' || clean.endsWith('.youtube.com') || clean === 'youtu.be';
+}
+
+export function isProtectedAuthCookie(domain: string | undefined | null): boolean {
+  if (!domain) return false;
+  const clean = domain.toLowerCase().replace(/^\./, '');
+  return (
+    isYouTubeSessionCookie(clean) ||
+    clean === 'google.com' ||
+    clean.endsWith('.google.com') ||
+    clean === 'github.com' ||
+    clean.endsWith('.github.com') ||
+    clean === 'githubusercontent.com' ||
+    clean.endsWith('.githubusercontent.com')
+  );
 }
 
 /**
@@ -178,9 +206,14 @@ export function evaluateNetworkRequest(
     return { blocked: true, category: 'ad', reason: 'youtube-ad-endpoint' };
   }
 
-  // Critical guarantee 2: Never block Google Auth, timedtext captions, core YouTube player scripts, fonts, or SABR playback telemetry.
+  // Critical guarantee 2: Never block Google/GitHub Auth, timedtext captions, core YouTube player scripts, fonts, or SABR playback telemetry.
   if (
     hostMatchesRule(hostname, 'accounts.google.com') ||
+    hostMatchesRule(hostname, 'apis.google.com') ||
+    hostMatchesRule(hostname, 'ssl.gstatic.com') ||
+    hostMatchesRule(hostname, 'github.com') ||
+    hostMatchesRule(hostname, 'githubusercontent.com') ||
+    hostMatchesRule(hostname, 'githubassets.com') ||
     hostMatchesRule(hostname, 'ytimg.com') ||
     hostMatchesRule(hostname, 'ggpht.com') ||
     hostMatchesRule(hostname, 'fonts.gstatic.com') ||
@@ -198,13 +231,13 @@ export function evaluateNetworkRequest(
     return { blocked: false, category: 'allow', reason: 'native-youtube-core-preserved' };
   }
 
-  // EasyList ad domains
-  if (AD_DOMAIN_RULES.some((rule) => hostMatchesRule(hostname, rule))) {
+  // EasyList ad domains (O(1) label walk)
+  if (hostMatchesSet(hostname, AD_DOMAIN_SET)) {
     return { blocked: true, category: 'ad', reason: 'easylist-ad-domain' };
   }
 
-  // EasyPrivacy tracker domains
-  if (TRACKER_DOMAIN_RULES.some((rule) => hostMatchesRule(hostname, rule))) {
+  // EasyPrivacy tracker domains (O(1) label walk)
+  if (hostMatchesSet(hostname, TRACKER_DOMAIN_SET)) {
     const isScript = resourceType === 'script';
     return {
       blocked: true,

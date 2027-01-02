@@ -7,6 +7,7 @@ describe('VYRO App Integration, Bridge, Tabs, Back Handler & Layout', () => {
   beforeEach(() => {
     cleanup();
     localStorage.clear();
+    Object.defineProperty(window, 'innerWidth', { value: 1240, writable: true, configurable: true });
     Object.defineProperty(window, 'vyro', {
       value: undefined,
       writable: true,
@@ -15,35 +16,37 @@ describe('VYRO App Integration, Bridge, Tabs, Back Handler & Layout', () => {
     initVyroBridge();
   });
 
-  it('renders minimal Precision Utility Home with shield indicator', async () => {
+  it('renders Chrome/Brave Desktop & Home UI with shield indicator and Google/GitHub sign-in', async () => {
     render(<App />);
-    expect(await screen.findByText('VYRO')).toBeInTheDocument();
-    // Shield indicator - check for SHIELD text in the top bar
+    expect((await screen.findAllByText('VYRO')).length).toBeGreaterThan(0);
     const shieldElements = screen.getAllByText(/SHIELD/);
     expect(shieldElements.length).toBeGreaterThan(0);
-    // Search omnibox - use the button text
-    expect(await screen.findByText('Search, URL, or >command')).toBeInTheDocument();
+    const omniboxTriggers = screen.getAllByText('Search, URL, or >command');
+    expect(omniboxTriggers.length).toBeGreaterThan(0);
+    expect(screen.getByText('Sign in with Google')).toBeInTheDocument();
+    expect(screen.getByText('Sign in with GitHub')).toBeInTheDocument();
   });
 
-  it('opens Privacy Center and adjusts shields', async () => {
+  it('opens Privacy Center, adjusts shields, and opens Accounts dialog', async () => {
     render(<App />);
-    await screen.findByText('VYRO');
+    await screen.findAllByText('VYRO');
 
-    // Open Privacy Center via shield badge in top bar
     fireEvent.click(screen.getByText('0 Blocked'));
     expect(await screen.findByLabelText('Privacy Center and Permissions')).toBeInTheDocument();
     expect(screen.getByText('YouTube Shield Diagnostics')).toBeInTheDocument();
 
-    // Toggle global shields
     fireEvent.click(screen.getByLabelText('Toggle Global Shield'));
-    // Check for shield state text
     const shieldElements = screen.getAllByText(/PAUSED|SHIELD/);
     expect(shieldElements.length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByLabelText('Close Privacy Center'));
+
+    fireEvent.click(screen.getByLabelText('Accounts and Sign In'));
+    expect(await screen.findByLabelText('Accounts & Sign In')).toBeInTheDocument();
   });
 
   it('preserves YouTube session history on Panic Wipe when configured', async () => {
     render(<App />);
-    await screen.findByText('VYRO');
+    await screen.findAllByText('VYRO');
     await window.vyro.history.add({ title: 'YouTube Video', url: 'https://www.youtube.com/watch?v=jfKfPfyJRdk' });
     await window.vyro.history.add({ title: 'Example News', url: 'https://example.org/news' });
 
@@ -53,17 +56,18 @@ describe('VYRO App Integration, Bridge, Tabs, Back Handler & Layout', () => {
     expect(remaining.some((h) => h.url.includes('example.org'))).toBe(false);
   });
 
-  it('hides header and morphs dock on navigation', async () => {
+  it('keeps Desktop Chrome toolbar on navigation and morphs Mobile bar cleanly', async () => {
+    // Test Mobile responsive toolbar & minimize/expand flow
+    Object.defineProperty(window, 'innerWidth', { value: 412, writable: true, configurable: true });
     render(<App />);
-    await screen.findByText('VYRO');
+    await screen.findAllByText('VYRO');
 
-    // Navigate to active page via Omnibox
-    fireEvent.click(screen.getByText('Search, URL, or >command'));
+    fireEvent.click(screen.getAllByLabelText('Search or enter address')[0]);
     const input = await screen.findByPlaceholderText('Search, URL, or >command...');
     fireEvent.change(input, { target: { value: 'https://example.com' } });
     fireEvent.click(screen.getByLabelText('Go'));
 
-    await waitFor(() => expect(screen.queryByText('VYRO')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText('Top Sites')).not.toBeInTheDocument());
     expect(screen.getByLabelText('Minimize bar to full-screen')).toBeInTheDocument();
 
     fireEvent.click(screen.getByLabelText('Minimize bar to full-screen'));

@@ -3,6 +3,7 @@
  * Supports --dump md | text | links | assets | original + bounded parallel scrape pools.
  */
 import { assertPublicUrl, type SsrfOptions } from './ssrfGuard';
+import { dedupScrapeDocs, sliceDocumentByQuery } from './heliosWeb';
 
 export type DumpMode = 'md' | 'text' | 'links' | 'assets' | 'original';
 
@@ -11,6 +12,10 @@ export interface FastFetchOptions extends SsrfOptions {
   timeoutMs?: number;
   maxBytes?: number;
   userAgent?: string;
+  referer?: string;
+  autoReferer?: boolean;
+  query?: string;
+  budgetChars?: number;
 }
 
 export interface FastFetchResult {
@@ -108,13 +113,17 @@ export async function fastFetch(rawUrl: string, options: FastFetchOptions = {}):
 
   try {
     const safeUrl = await assertPublicUrl(rawUrl, { allowPrivate: options.allowPrivate });
+    const reqHeaders: Record<string, string> = {
+      'User-Agent': options.userAgent ?? 'Mozilla/5.0 (compatible; VYRO-X-FastLane/2.0)',
+      Accept: 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8',
+    };
+    if (options.referer) reqHeaders.Referer = options.referer;
+    else if (options.autoReferer) reqHeaders.Referer = `${safeUrl.origin}/`;
+
     const res = await fetch(safeUrl.href, {
       redirect: 'follow',
       signal: AbortSignal.timeout(timeoutMs),
-      headers: {
-        'User-Agent': options.userAgent ?? 'Mozilla/5.0 (compatible; VYRO-X-FastLane/2.0)',
-        Accept: 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8',
-      },
+      headers: reqHeaders,
     });
     // Re-validate final URL after redirects to stop open-redirect SSRF bypass
     if (res.url && res.url !== safeUrl.href) {
@@ -130,6 +139,10 @@ export async function fastFetch(rawUrl: string, options: FastFetchOptions = {}):
     else if (dump === 'text') output = htmlToText(raw);
     else if (dump === 'links') output = extractLinks(raw, finalUrl).join('\n');
     else if (dump === 'assets') output = extractAssets(raw, finalUrl).join('\n');
+
+    if (options.query && (dump === 'md' || dump === 'text')) {
+      output = sliceDocumentByQuery(output, options.query, options.budgetChars ?? 2400);
+    }
 
     return {
       ok: res.ok,
@@ -167,5 +180,16 @@ export async function fastScrapePool(
   };
 
   await Promise.all(Array.from({ length: Math.min(limit, urls.length) }, () => worker()));
+
+  const dump = options.dump ?? 'md';
+  if ((dump === 'md' || dump === 'text') && results.filter((r) => r.ok && r.output).length >= 2) {
+    const okEntries = results
+      .map((r, idx) => ({ r, idx }))
+      .filter(({ r }) => r.ok && typeof r.output === 'string' && r.output.length > 0);
+    const deduped = dedupScrapeDocs(okEntries.map(({ r }) => ({ url: r.url, markdown: r.output! })));
+    okEntries.forEach(({ idx }, di) => {
+      results[idx].output = deduped[di].markdown;
+    });
+  }
   return results;
 }

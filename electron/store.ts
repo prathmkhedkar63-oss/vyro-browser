@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import type {
   BookmarkItem,
@@ -81,6 +82,7 @@ export function createDefaultStoreData(): PersistedStoreData {
 
 export class VyroDiskStore {
   private readonly filePath: string;
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
   public data: PersistedStoreData;
 
   constructor(userDataDir: string) {
@@ -106,9 +108,26 @@ export class VyroDiskStore {
   }
 
   save(): void {
+    if (this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      const payload = JSON.stringify(this.data);
+      fsp
+        .mkdir(path.dirname(this.filePath), { recursive: true })
+        .then(() => fsp.writeFile(this.filePath, payload, 'utf8'))
+        .catch(() => {});
+    }, 250);
+    if (typeof this.saveTimer.unref === 'function') this.saveTimer.unref();
+  }
+
+  saveSync(): void {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
     try {
       fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
-      fs.writeFileSync(this.filePath, JSON.stringify(this.data, null, 2), 'utf8');
+      fs.writeFileSync(this.filePath, JSON.stringify(this.data), 'utf8');
     } catch {
       // Ignore disk write failure on read-only paths
     }

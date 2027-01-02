@@ -1,22 +1,20 @@
-# VYRO Control API
+# VYRO Control & AI Agent Quickstart
 
-Two ways to change the browser.
+Three ways to control VYRO Browser (see [AI_GUIDE.md](./AI_GUIDE.md) for full MCP & CLI reference).
 
-## 1. Instantly, in the app (no rebuild)
-Type in the address bar, starting with `>`, and press Enter.
+## 1. AI Agents / Models (Lowest Tokens)
+- **Live Browser MCP (`vyro-browser`)**: `vyro`, `vyro_page` (`@eN` refs + `since` delta sync), `vyro_batch` (up to 20 steps in 1 call). Requires VYRO desktop running (`~/.vyro-agent/session.json`).
+- **Headless Fast-Lane CLI**: `node cli/vyro.mjs fetch <url> --dump md` or `scrape <u1> <u2>...`.
+
+## 2. Instantly, in the app (`>` Omnibox Commands)
+Type in the address bar, starting with `>`, and press Enter:
 
 | Command | Does |
 | --- | --- |
-| `>theme accent #ff8800` | Accent color |
-| `>theme background #000000` | Background color |
-| `>theme glass 0.12` | Glass strength, 0 to 0.4 |
-| `>theme blur 6` | Blur, 0 to 24 |
-| `>theme glow 0` | Background glows, 0 to 2 |
-| `>theme speed 0.5` | Animation duration: 0 off, 1 normal, 3 slow |
-| `>set searchEngine brave` | duckduckgo, startpage, brave, google |
-| `>set reducedMotionOverride reduce` | system, reduce, motion |
-| `>set defaultSpeed 1.5` | 0.25 to 3 |
-| `>set showFloatingTabBubble true` | Also: showFloatingHeadphones, backgroundAudioEnabled, doubleClickVolumeTrackSkip, preserveYoutubeOnWipe |
+| `>theme accent #3ee6c1` | Accent color |
+| `>theme background #09090b` | Background color |
+| `>set searchEngine brave` | `duckduckgo`, `brave`, `startpage`, `google`, `youtube` |
+| `>set reducedMotionOverride reduce` | `system`, `reduce`, `motion` |
 | `>open wikipedia.org` | Open in current tab |
 | `>newtab`, `>closetab`, `>reopen` | Tabs |
 | `>reset` | Default theme |
@@ -24,17 +22,11 @@ Type in the address bar, starting with `>`, and press Enter.
 
 Many changes in one line:
 
-    >apply {"theme":{"accent":"#ff8800","blur":4},"settings":{"searchEngine":"brave"}}
+    >apply {"theme":{"accent":"#3ee6c1"},"settings":{"searchEngine":"brave"}}
 
-## 2. For an AI: prompt to copy
-> You control VYRO Browser. Reply with exactly one `>apply {...}` line. Allowed theme keys: accent, background (#rrggbb), glass (0-0.4), blur (0-24), glow (0-2), speed (0-3). Allowed settings: searchEngine, reducedMotionOverride, defaultSpeed, showFloatingHeadphones, showFloatingTabBubble, backgroundAudioEnabled. My request: ...
-
-## 3. Permanent or bigger changes (rebuild)
-- Default theme: `src/renderer/theme.json`
-- Styles and animations: `src/renderer/styles/amoled.css`
-- Commands: `src/engine/controlApi.ts`
+## 3. Permanent Changes (Rebuild)
+- Default theme: `src/renderer/theme.json` & `vyro.config.json`
+- Styles: `src/renderer/styles/obsidianPrecision.css`
+- Commands & Agent Plane: `src/engine/controlApi.ts`, `electron/agentServer.ts`, `scripts/vyro-mcp.mjs`
 - Layout: `src/renderer/App.tsx`, `src/renderer/components/`
-- Do not change the ad blockers unless asked. Run `npm test` and `npm run build:mobile`.
-
-## Safety
-No network server is opened. Commands run only from the app's address bar, so websites cannot call them. Passwords, vault, wipe and update source cannot be changed by command.
+- Verify & build with HELIOS-G: `npm run vyro:turbo -- check --human`, `npm run vyro:helios -- build --exe`

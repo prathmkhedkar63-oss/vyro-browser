@@ -16,10 +16,25 @@ import {
   formatRefsHash,
 } from '../src/engine/agentProtocol';
 import type { PageActCommand, PageExtractSpec } from './pageAgent';
+import {
+  findHeliosMacro,
+  flushHeliosStoreSync,
+  getHeliosTelemetry,
+  indexHeliosPage,
+  listHeliosMacros,
+  recordHeliosSavings,
+  saveHeliosMacro,
+  searchHeliosMemory,
+} from './heliosWebStore';
 
 export interface AgentHost {
   runBrowserAction: (action: string, params: Record<string, unknown>) => Promise<unknown>;
-  observeActivePage: (opts: { mode?: 'refs' | 'text' | 'yt' | 'full'; maxRefs?: number; maxTextChars?: number }) => Promise<Omit<PageSnapshot, 'hash' | 'untrusted'>>;
+  observeActivePage: (opts: {
+    mode?: 'refs' | 'text' | 'yt' | 'full';
+    maxRefs?: number;
+    maxTextChars?: number;
+    query?: string;
+  }) => Promise<Omit<PageSnapshot, 'hash' | 'untrusted'>>;
   actActivePage: (cmd: PageActCommand) => Promise<unknown>;
   extractActivePage: (spec: PageExtractSpec) => Promise<unknown>;
   evalActivePage: (code: string) => Promise<unknown>;
@@ -120,6 +135,47 @@ async function handleVyroAction(
     recordAudit({ at: Date.now(), tool: 'vyro', action, tier, ok: false, summary: `CONFIRM_REQUIRED ${action}` });
     return { code: 409, payload: { ok: false, error: `CONFIRM_REQUIRED_T2: pass confirm:true for ${action}`, tier } };
   }
+  if (action === 'helios.stats') {
+    return { code: 200, payload: { ok: true, tier, action, data: getHeliosTelemetry() } };
+  }
+  if (action === 'memory.search') {
+    const q = String(params.query ?? '');
+    const limit = Math.min(20, Math.max(1, Number(params.limit ?? 5) || 5));
+    const hits = searchHeliosMemory(q, limit);
+    recordAudit({ at: Date.now(), tool: 'vyro', action, tier, ok: true, summary: `recall:${q.slice(0, 24)}` });
+    return { code: 200, payload: { ok: true, tier, action, data: hits } };
+  }
+  if (action === 'macro.list') {
+    const dom = typeof params.domain === 'string' ? params.domain : undefined;
+    return { code: 200, payload: { ok: true, tier, action, data: listHeliosMacros(dom) } };
+  }
+  if (action === 'macro.save') {
+    const macro = saveHeliosMacro(
+      String(params.domain ?? ''),
+      String(params.intent ?? 'default'),
+      Array.isArray(params.steps) ? (params.steps as Array<Record<string, unknown>>) : [],
+    );
+    return { code: 200, payload: { ok: true, tier, action, data: macro } };
+  }
+  if (action === 'macro.run') {
+    const macro = findHeliosMacro(
+      String(params.id ?? params.domain ?? ''),
+      typeof params.intent === 'string' ? params.intent : undefined,
+    );
+    if (!macro) return { code: 404, payload: { ok: false, error: 'MACRO_NOT_FOUND' } };
+    const results: unknown[] = [];
+    for (const step of macro.steps.slice(0, 20)) {
+      const tool = String(step.tool || 'vyro');
+      const r = tool === 'vyro_page'
+        ? await handlePageOp(host, String(step.op || 'observe'), step)
+        : await handleVyroAction(host, String(step.action || ''), (step.params as Record<string, unknown> | undefined) ?? {}, true);
+      results.push({ tool, ok: r.code < 400, out: r.payload });
+      if (r.code >= 400) break;
+    }
+    recordHeliosSavings(2400, 120, 'macro');
+    recordAudit({ at: Date.now(), tool: 'vyro', action, tier, ok: true, summary: `macro:${macro.id}` });
+    return { code: 200, payload: { ok: true, tier, action, macro: macro.id, results } };
+  }
   const result = await host.runBrowserAction(action, params);
   recordAudit({ at: Date.now(), tool: 'vyro', action, tier, ok: true, summary: action });
   return { code: 200, payload: { ok: true, tier, action, data: result } };
@@ -142,7 +198,8 @@ async function handlePageOp(
     const budget = Math.min(2000, Math.max(120, Number(body.budget ?? 400) || 400));
     const sinceHash = typeof body.since === 'string' ? body.since : undefined;
     const filter = typeof body.filter === 'string' ? body.filter : undefined;
-    const raw = await host.observeActivePage({ mode });
+    const query = typeof body.query === 'string' ? body.query : undefined;
+    const raw = await host.observeActivePage({ mode, query });
     const hash = formatRefsHash(raw.refs, raw.url, raw.title);
     const snap: PageSnapshot = { ...raw, hash, untrusted: true };
     const prev = sinceHash ? snapCache.get(sinceHash) : undefined;
@@ -151,7 +208,10 @@ async function handlePageOp(
       const oldest = snapCache.keys().next().value;
       if (oldest) snapCache.delete(oldest);
     }
-    const wire = prev ? diffPageSnapshots(prev, snap, budget) : encodePageSnapshot(snap, budget, filter);
+    const wire = prev ? diffPageSnapshots(prev, snap, budget) : encodePageSnapshot(snap, budget, filter, query);
+    if (mode !== 'yt') indexHeliosPage(snap.url, snap.title, snap.text || snap.refs.map((r) => r.label).join(' '));
+    const estRawBytes = Math.max(wire.length, raw.refs.length * 90 + raw.text.length);
+    recordHeliosSavings(estRawBytes, wire.length, prev ? 'delta' : 'observe');
     recordAudit({ at: Date.now(), tool: 'vyro_page', action: actionName, tier, ok: true, summary: `observe ${hash}` });
     return {
       code: 200,
@@ -273,6 +333,7 @@ export function startAgentServer(host: AgentHost): Promise<AgentStatus> {
 }
 
 export function stopAgentServer(): void {
+  flushHeliosStoreSync();
   if (server) {
     try { server.close(); } catch { /* ignore close error */ }
     server = null;

@@ -84,6 +84,11 @@ const vyroApi: VyroAPI = {
     getCurrentVersion: () => ipcRenderer.invoke('vyro:updater:getCurrentVersion'),
     checkForUpdates: (repoOverride) => ipcRenderer.invoke('vyro:updater:checkForUpdates', repoOverride),
   },
+  auth: {
+    getStatus: () => ipcRenderer.invoke('vyro:auth:getStatus'),
+    signIn: (provider) => ipcRenderer.invoke('vyro:auth:signIn', provider),
+    signOut: (provider) => ipcRenderer.invoke('vyro:auth:signOut', provider),
+  },
   system: {
     getPlatform: () => 'electron',
     isMobilePreview: () =>

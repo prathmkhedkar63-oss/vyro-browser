@@ -684,6 +684,63 @@ export function createBrowserFallbackBridge(): VyroAPI {
       checkForUpdates: async (repoOverride) =>
         checkGitHubLatestRelease(APP_VERSION, repoOverride ?? state.settings.githubRepo),
     },
+    auth: {
+      getStatus: async () => {
+        try {
+          const raw = localStorage.getItem('vyro_auth_status_v1');
+          return raw
+            ? (JSON.parse(raw) as { googleSignedIn: boolean; githubSignedIn: boolean; githubUser?: string })
+            : { googleSignedIn: false, githubSignedIn: false };
+        } catch {
+          return { googleSignedIn: false, githubSignedIn: false };
+        }
+      },
+      signIn: async (provider) => {
+        const loginUrl = provider === 'google' ? 'https://accounts.google.com/' : 'https://github.com/login';
+        const tab: TabItem = {
+          id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          title: provider === 'google' ? 'Google Sign In' : 'GitHub Sign In',
+          url: loginUrl,
+          isPrivate: false,
+          isDesktopMode: false,
+          isBackgroundPlay: true,
+          isLoading: true,
+          loadProgress: 0.25,
+          canGoBack: false,
+          canGoForward: false,
+          blockedCount: 0,
+          lastActiveAt: Date.now(),
+          gradient: computeTabGradient(loginUrl),
+        };
+        state.tabs = [...state.tabs, tab];
+        state.activeTabId = tab.id;
+        VyroWebViewNative?.navigate({ tabId: tab.id, url: loginUrl, isPrivate: false, isDesktopMode: false }).catch(() => {});
+        emitState();
+        return tab;
+      },
+      signOut: async (provider) => {
+        const cur = (() => {
+          try {
+            const raw = localStorage.getItem('vyro_auth_status_v1');
+            return raw
+              ? (JSON.parse(raw) as { googleSignedIn: boolean; githubSignedIn: boolean; githubUser?: string })
+              : { googleSignedIn: false, githubSignedIn: false };
+          } catch {
+            return { googleSignedIn: false, githubSignedIn: false };
+          }
+        })();
+        const next =
+          provider === 'google'
+            ? { ...cur, googleSignedIn: false }
+            : { ...cur, githubSignedIn: false, githubUser: undefined };
+        try {
+          localStorage.setItem('vyro_auth_status_v1', JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      },
+    },
     system: {
       getPlatform: () => (Capacitor.isNativePlatform() ? 'android' : 'web'),
       isMobilePreview: () => false,

@@ -210,6 +210,19 @@ export interface ReleaseUpdateInfo {
   sha256: string;
 }
 
+export interface AuthAccountStatus {
+  googleSignedIn: boolean;
+  githubSignedIn: boolean;
+  githubUser?: string;
+}
+
+export interface HeliosStatsSummary {
+  tokensSaved: number;
+  deltaHits: number;
+  memoryPages: number;
+  macroCount: number;
+}
+
 export type BrowserUtilityAction =
   | 'readerMode'
   | 'findInPage'
@@ -304,6 +317,11 @@ export interface VyroAPI {
   updater: {
     getCurrentVersion: () => Promise<string>;
     checkForUpdates: (repoOverride?: string) => Promise<ReleaseUpdateInfo>;
+  };
+  auth?: {
+    getStatus: () => Promise<AuthAccountStatus>;
+    signIn: (provider: 'google' | 'github') => Promise<TabItem | null>;
+    signOut: (provider: 'google' | 'github') => Promise<AuthAccountStatus>;
   };
   system: {
     getPlatform: () => 'electron' | 'android' | 'web';

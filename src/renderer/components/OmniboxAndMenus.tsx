@@ -6,10 +6,12 @@ import {
   BookOpen,
   Bot,
   Camera,
+  CheckCircle2,
   Download,
   EyeOff,
   History,
   Lock,
+  LogOut,
   Monitor,
   QrCode,
   Search,
@@ -17,10 +19,12 @@ import {
   Share2,
   Shield,
   Trash2,
+  UserCheck,
   WifiOff,
   X,
 } from 'lucide-react';
 import type {
+  AuthAccountStatus,
   BookmarkItem,
   BrowserUtilityAction,
   HistoryEntry,
@@ -173,6 +177,7 @@ export type MenuSection =
   | 'history'
   | 'downloads'
   | 'vault'
+  | 'accounts'
   | 'agent'
   | 'settings'
   | 'privateTab';
@@ -197,12 +202,13 @@ export const BrowserMenuSheet: React.FC<BrowserMenuProps> = ({
   if (!open) return null;
 
   const primaryTools: Array<{ label: string; icon: React.ComponentType<{ className?: string }>; action: () => void }> = [
+    { label: 'Accounts', icon: UserCheck, action: () => onOpenSection('accounts') },
     { label: 'Privacy', icon: Shield, action: () => onOpenSection('privacy') },
     { label: 'Bookmarks', icon: Bookmark, action: () => onOpenSection('bookmarks') },
     { label: 'History', icon: History, action: () => onOpenSection('history') },
     { label: 'Downloads', icon: Download, action: () => onOpenSection('downloads') },
     { label: 'Vault', icon: Lock, action: () => onOpenSection('vault') },
-    { label: 'Agent / CLI', icon: Bot, action: () => onOpenSection('agent') },
+    { label: 'AI / Agent', icon: Bot, action: () => onOpenSection('agent') },
     { label: 'Private Tab', icon: EyeOff, action: () => onOpenSection('privateTab') },
     { label: 'Settings', icon: SettingsIcon, action: () => onOpenSection('settings') },
     { label: 'Clear Data', icon: Trash2, action: onPanicWipe },
@@ -465,3 +471,135 @@ export const OfflineStateCard: React.FC<{ onRetry: () => void }> = ({ onRetry })
     </button>
   </div>
 );
+
+/* =========================================================
+   5. Google & GitHub Account Sign-In Sheet
+========================================================= */
+interface AccountsSheetProps {
+  open: boolean;
+  auth: AuthAccountStatus;
+  onSignIn: (provider: 'google' | 'github') => Promise<void>;
+  onSignOut: (provider: 'google' | 'github') => Promise<void>;
+  onRefresh: () => Promise<void>;
+  onClose: () => void;
+}
+
+export const AccountsSheet: React.FC<AccountsSheetProps> = ({
+  open,
+  auth,
+  onSignIn,
+  onSignOut,
+  onRefresh,
+  onClose,
+}) => {
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center p-3"
+      role="dialog"
+      aria-label="Accounts & Sign In"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-sm vx-panel rounded-xl p-4 flex flex-col gap-3"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between pb-2 border-b border-white/10">
+          <span className="vx-mono text-[12px] font-semibold uppercase tracking-[0.14em] text-zinc-100">
+            Accounts
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onRefresh}
+              className="vx-panel-2 px-2 py-1 rounded-md vx-mono text-[10px] text-zinc-300 hover:text-zinc-100"
+            >
+              Sync
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Accounts"
+              className="vx-panel-2 w-7 h-7 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Google Account */}
+        <div className="vx-panel-2 rounded-lg p-3 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[13px] font-medium text-zinc-100">Google</span>
+              {auth.googleSignedIn && <CheckCircle2 className="w-3.5 h-3.5 text-[#3ee6c1]" />}
+            </div>
+            <p className="vx-mono text-[10.5px] text-zinc-400 truncate">
+              {auth.googleSignedIn ? 'Session active (YouTube / Google)' : 'Not signed in'}
+            </p>
+          </div>
+          {auth.googleSignedIn ? (
+            <button
+              type="button"
+              onClick={() => onSignOut('google')}
+              className="vx-panel px-2.5 py-1.5 rounded-md text-[11px] text-zinc-300 hover:text-rose-300 flex items-center gap-1 shrink-0"
+            >
+              <LogOut className="w-3 h-3" />
+              <span>Sign out</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                void onSignIn('google');
+              }}
+              className="vx-btn-primary px-3 py-1.5 rounded-md text-[11.5px] font-medium shrink-0"
+            >
+              Sign in
+            </button>
+          )}
+        </div>
+
+        {/* GitHub Account */}
+        <div className="vx-panel-2 rounded-lg p-3 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[13px] font-medium text-zinc-100">GitHub</span>
+              {auth.githubSignedIn && <CheckCircle2 className="w-3.5 h-3.5 text-[#3ee6c1]" />}
+            </div>
+            <p className="vx-mono text-[10.5px] text-zinc-400 truncate">
+              {auth.githubSignedIn ? `Signed in${auth.githubUser ? ` as @${auth.githubUser}` : ''}` : 'Not signed in'}
+            </p>
+          </div>
+          {auth.githubSignedIn ? (
+            <button
+              type="button"
+              onClick={() => onSignOut('github')}
+              className="vx-panel px-2.5 py-1.5 rounded-md text-[11px] text-zinc-300 hover:text-rose-300 flex items-center gap-1 shrink-0"
+            >
+              <LogOut className="w-3 h-3" />
+              <span>Sign out</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                void onSignIn('github');
+              }}
+              className="vx-btn-primary px-3 py-1.5 rounded-md text-[11.5px] font-medium shrink-0"
+            >
+              Sign in
+            </button>
+          )}
+        </div>
+
+        <p className="vx-mono text-[10px] text-zinc-500">
+          OAuth popups & cookies are preserved cleanly while global shields remain active.
+        </p>
+      </div>
+    </div>
+  );
+};

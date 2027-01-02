@@ -3,6 +3,8 @@
  * and 4-tier capability security classifier (shared by Electron, Android, MCP, and tests).
  */
 
+import { selectMmrIndices, sliceDocumentByQuery } from './heliosWeb';
+
 export type AgentTier = 'T0' | 'T1' | 'T2' | 'T3';
 
 export interface PageRef {
@@ -13,11 +15,14 @@ export interface PageRef {
   value?: string;
   checked?: boolean;
   disabled?: boolean;
+  weight?: number;
+  bucket?: 'hdr' | 'main' | 'dlg' | 'nav';
 }
 
 export interface PageMediaTelemetry {
   active: boolean;
   isPlaying: boolean;
+  isAdActive?: boolean;
   currentTime: number;
   duration: number;
   bufferedAheadSec: number;
@@ -33,6 +38,7 @@ export interface PageSnapshot {
   title: string;
   refs: PageRef[];
   text: string;
+  buckets?: Record<string, string>;
   media?: PageMediaTelemetry | null;
   untrusted: true;
 }
@@ -92,6 +98,7 @@ function buildHeader(s: PageSnapshot, prevHash?: string): string {
   if (s.title) parts.push(`title=${cleanLabel(s.title, 48)}`);
   if (s.media?.active) {
     parts.push(`play=${s.media.isPlaying ? 1 : 0}`);
+    if (s.media.isAdActive) parts.push('ad=1');
     parts.push(`ct=${s.media.currentTime.toFixed(1)}/${s.media.duration.toFixed(0)}`);
     parts.push(`buf=${s.media.bufferedAheadSec.toFixed(1)}s`);
     parts.push(`ads=${s.media.adsBlocked}`);
@@ -101,26 +108,49 @@ function buildHeader(s: PageSnapshot, prevHash?: string): string {
 
 /**
  * Encodes a PageSnapshot into compact wire format capped strictly at `budgetTokens`.
+ * When `query` is provided, uses HELIOS-WEB Okapi BM25 + structural centrality + MMR packing.
  * Webpage content is always emitted after `TXT:` / `@eN` so callers know it is untrusted.
  */
-export function encodePageSnapshot(snap: PageSnapshot, budgetTokens = 400, filter?: string): string {
+export function encodePageSnapshot(
+  snap: PageSnapshot,
+  budgetTokens = 400,
+  filter?: string,
+  query?: string,
+): string {
   const maxChars = Math.max(240, budgetTokens * 4);
   const re = filter ? safeRegex(filter) : null;
   const header = buildHeader(snap);
   const lines: string[] = [header];
   let chars = header.length + 1;
 
-  const refs = re ? snap.refs.filter((r) => re.test(`${r.label} ${r.href ?? ''} ${r.role}`)) : snap.refs;
-  for (const r of refs) {
+  const filtered = re ? snap.refs.filter((r) => re.test(`${r.label} ${r.href ?? ''} ${r.role}`)) : snap.refs;
+  const refBudget = Math.floor(maxChars * 0.78);
+  let orderedRefs = filtered;
+  if (query && query.trim() && filtered.length > 0) {
+    const picked = selectMmrIndices(
+      filtered.map((r) => ({
+        text: `${r.role} ${r.label} ${r.href ?? ''}`,
+        baseScore: 0.25,
+        weight: r.weight ?? 1,
+      })),
+      query,
+      refBudget - chars,
+      filtered.length,
+    );
+    orderedRefs = picked.map((i) => filtered[i]);
+  }
+
+  for (const r of orderedRefs) {
     const line = formatRef(r);
-    if (chars + line.length + 1 > maxChars * 0.78) break;
+    if (chars + line.length + 1 > refBudget) break;
     lines.push(line);
     chars += line.length + 1;
   }
 
   const remaining = maxChars - chars - 6;
   if (snap.text && remaining > 32) {
-    const body = cleanLabel(snap.text, remaining);
+    const rawBody = query && query.trim() ? sliceDocumentByQuery(snap.text, query, remaining) : snap.text;
+    const body = cleanLabel(rawBody, remaining);
     if (body) lines.push(`TXT:${body}`);
   }
   return lines.join('\n');
@@ -184,6 +214,7 @@ const READ_ACTIONS = new Set([
   'privacy.stats', 'privacy.siteBlocked', 'privacy.filterLists', 'privacy.getPerms', 'privacy.ytDiag',
   'library.bookmarks.list', 'library.history.list', 'library.downloads.list', 'library.shortcuts.list',
   'docs.list', 'ui.settings.get', 'system.status', 'system.checkUpdate',
+  'auth.status', 'agent.context', 'helios.stats', 'memory.search', 'macro.list',
   'page.observe', 'page.extract', 'page.screenshot',
 ]);
 

@@ -35,9 +35,24 @@ function loadFastLane() {
   return require(modPath);
 }
 
+function loadHeliosStore() {
+  const modPath = path.join(ROOT, 'dist-electron', 'electron', 'heliosWebStore.js');
+  if (!fs.existsSync(modPath)) return null;
+  return require(modPath);
+}
+
 if (cmd === 'mcp') {
   const child = spawn(process.execPath, [path.join(ROOT, 'scripts', 'vyro-mcp.mjs')], { stdio: 'inherit' });
   child.on('close', (code) => process.exit(code ?? 0));
+} else if (cmd === 'stats') {
+  const store = loadHeliosStore();
+  console.log(JSON.stringify(store ? store.getHeliosTelemetry() : { ok: false, hint: 'Run npm run build:main' }, null, 2));
+} else if (cmd === 'recall') {
+  const query = args.slice(1).join(' ').trim();
+  if (!query) { console.error('Usage: vyro recall <query>'); process.exit(1); }
+  const store = loadHeliosStore();
+  if (!store) { console.error('Run npm run build:main first.'); process.exit(1); }
+  console.log(JSON.stringify(store.searchHeliosMemory(query, 5), null, 2));
 } else if (cmd === 'status') {
   const sessFile = path.join(os.homedir(), '.vyro-agent', 'session.json');
   if (!fs.existsSync(sessFile)) {
@@ -58,14 +73,21 @@ if (cmd === 'mcp') {
   const url = args.slice(1).find((a) => !a.startsWith('--'));
   if (!url) { console.error('Usage: vyro fetch <url> [--dump md|text|links|assets|original]'); process.exit(1); }
   const { fastFetch } = loadFastLane();
+  const query = getFlag('--query', null);
   fastFetch(url, {
     dump: getFlag('--dump', 'md'),
     allowPrivate: hasFlag('--allow-private'),
     timeoutMs: Number(getFlag('--timeout', '10')) * 1000,
+    ...(query ? { query } : {}),
   }).then((res) => {
     if (!res.ok) {
       console.error(JSON.stringify({ ok: false, url: res.url, status: res.status, error: res.error }));
       process.exit(1);
+    }
+    const store = loadHeliosStore();
+    if (store && res.output) {
+      store.indexHeliosPage(res.finalUrl || res.url, res.finalUrl || res.url, res.output);
+      store.recordHeliosSavings(res.output.length * 3, res.output.length, 'fastlane');
     }
     if (hasFlag('--json')) console.log(JSON.stringify(res, null, 2));
     else process.stdout.write(`${res.output || ''}\n`);
@@ -73,19 +95,38 @@ if (cmd === 'mcp') {
 } else if (cmd === 'scrape') {
   const urls = [];
   for (let i = 1; i < args.length; i += 1) {
-    if (['--dump', '--timeout', '--concurrency'].includes(args[i])) { i += 1; continue; }
+    if (['--dump', '--timeout', '--concurrency', '--referer', '--query'].includes(args[i])) { i += 1; continue; }
     if (args[i].startsWith('--')) continue;
     urls.push(args[i]);
   }
   if (urls.length === 0) { console.error('Usage: vyro scrape <url1> <url2>... [--concurrency 8] [--dump md|text|links]'); process.exit(1); }
   const { fastScrapePool } = loadFastLane();
   const t0 = performance.now();
+  const query = getFlag('--query', null);
+  const referer = getFlag('--referer', null);
   fastScrapePool(urls, {
     concurrency: Number(getFlag('--concurrency', '8')),
     dump: getFlag('--dump', 'md'),
     allowPrivate: hasFlag('--allow-private'),
+    autoReferer: hasFlag('--auto-referer'),
     timeoutMs: Number(getFlag('--timeout', '10')) * 1000,
+    ...(query ? { query } : {}),
+    ...(referer ? { referer } : {}),
   }).then((results) => {
+    const store = loadHeliosStore();
+    if (store) {
+      let wireLen = 0;
+      for (const r of results) {
+        if (r.ok && r.output) {
+          wireLen += r.output.length;
+          store.indexHeliosPage(r.finalUrl || r.url, r.finalUrl || r.url, r.output);
+        }
+      }
+      if (wireLen > 0) {
+        store.recordHeliosSavings(wireLen * 3, wireLen, 'fastlane');
+        store.flushHeliosStoreSync();
+      }
+    }
     const wallMs = Number((performance.now() - t0).toFixed(0));
     const okCount = results.filter((r) => r.ok).length;
     console.log(JSON.stringify({ ok: okCount === results.length, count: results.length, okCount, wallMs, results }, null, 2));

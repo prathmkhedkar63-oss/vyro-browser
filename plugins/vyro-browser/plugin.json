@@ -1,0 +1,13 @@
+{
+  "name": "vyro-browser",
+  "displayName": "VYRO Browser",
+  "version": "1.5.0",
+  "description": "Low-token AI browser automation and fast headless web fetching using VYRO Browser (3-tool MCP + Fast-Lane CLI + >command plane).",
+  "logo": "assets/logo.svg",
+  "repository": "https://github.com/prathmkhedkar63-oss/vyro-browser",
+  "suggestedPrompts": [
+    "Fetch and summarize https://example.com using VYRO Fast-Lane",
+    "Open a site in VYRO Browser and extract interactive @eN elements",
+    "Check VYRO Browser status, tabs, and YouTube shield diagnostics"
+  ]
+}

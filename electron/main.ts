@@ -23,7 +23,7 @@ import {
   evaluateNetworkRequest,
   extractDomain,
   getDefaultFilterLists,
-  isYouTubeSessionCookie,
+  isProtectedAuthCookie,
   normalizeBrowserUrl,
 } from '../src/engine/filterEngine';
 import { buildYouTubeShieldScript, createInitialYouTubeMediaState, mergeRelatedTracks } from '../src/engine/youtubeShield';
@@ -60,15 +60,20 @@ let overlaysOpen = false;
 
 const tabViews = new Map<string, WebContentsView>();
 const siteBlockedMap = new Map<string, number>();
+const CACHED_YT_SHIELD_SCRIPT = buildYouTubeShieldScript();
+const CACHED_STREAM_SHIELD_SCRIPT = buildStreamAdShieldScript();
 
-// Critical YouTube reliability rules: unlock autoplay, allow HTTP/3 QUIC for SABR streams, enable HW decode
+// Critical YouTube reliability + speed rules: unlock autoplay, allow HTTP/3 QUIC for SABR streams, enable GPU & parallel downloads
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-features', 'PreloadMediaEngagementData,CalculateNativeWinOcclusion');
-app.commandLine.appendSwitch('disable-gpu-shader-disk-cache');
+app.commandLine.appendSwitch('enable-features', 'BackForwardCache,Prerender2,PreconnectToSearch');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('enable-gpu-rasterization');
+app.commandLine.appendSwitch('enable-zero-copy');
+app.commandLine.appendSwitch('enable-quic');
+app.commandLine.appendSwitch('enable-parallel-downloading');
 
 function createTabRecord(url = 'vyro://home', isPrivate = false): TabItem {
   const id = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -136,8 +141,19 @@ function layoutActiveViews(): void {
   }
 
   for (const view of tabViews.values()) {
-    if (!keepVisible.has(view)) {
+    const isVis = keepVisible.has(view);
+    if (!isVis) {
       view.setVisible(false);
+      // Throttle background renderers so active tabs & new navigations stay instant
+      try {
+        view.webContents.setBackgroundThrottling(true);
+        view.webContents.setFrameRate(2);
+      } catch { /* ignore destroyed view */ }
+    } else {
+      try {
+        view.webContents.setBackgroundThrottling(false);
+        view.webContents.setFrameRate(60);
+      } catch { /* ignore destroyed view */ }
     }
   }
 }
@@ -200,7 +216,7 @@ function ensureTabWebView(tab: TabItem): WebContentsView {
       compact: measuredBottomInset === 0 && !url.startsWith('vyro://'),
     });
     if (url.includes('youtube.com')) {
-      wc.executeJavaScript(`if (!window.__vyroTwinCore) { ${buildYouTubeShieldScript()} }`).catch(() => {});
+      wc.executeJavaScript(`if (!window.__vyroTwinCore) { ${CACHED_YT_SHIELD_SCRIPT} }`).catch(() => {});
     }
   });
   wc.on('did-start-loading', () => {
@@ -224,7 +240,7 @@ function ensureTabWebView(tab: TabItem): WebContentsView {
 
     // Inject native YouTube Shield cleanly only if preload did not already attach it
     if (tab.url.includes('youtube.com')) {
-      wc.executeJavaScript(`if (!window.__vyroTwinCore) { ${buildYouTubeShieldScript()} }`).catch(() => {});
+      wc.executeJavaScript(`if (!window.__vyroTwinCore) { ${CACHED_YT_SHIELD_SCRIPT} }`).catch(() => {});
     }
 
     if (!tab.isPrivate && tab.url.startsWith('http')) {
@@ -250,7 +266,7 @@ function ensureTabWebView(tab: TabItem): WebContentsView {
     tab.canGoBack = wc.navigationHistory.canGoBack();
     tab.canGoForward = wc.navigationHistory.canGoForward();
     if (url.includes('youtube.com')) {
-      wc.executeJavaScript(`if (!window.__vyroTwinCore) { ${buildYouTubeShieldScript()} }`).catch(() => {});
+      wc.executeJavaScript(`if (!window.__vyroTwinCore) { ${CACHED_YT_SHIELD_SCRIPT} }`).catch(() => {});
     }
     broadcastState();
   });
@@ -287,6 +303,25 @@ function ensureTabWebView(tab: TabItem): WebContentsView {
   });
 
   wc.setWindowOpenHandler(({ url }) => {
+    const isOAuthPopup = /^https:\/\/(?:accounts\.google\.com|github\.com|login\.microsoftonline\.com|appleid\.apple\.com|auth0\.com)\//i.test(url) || url === 'about:blank';
+    if (isOAuthPopup) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 520,
+          height: 680,
+          autoHideMenuBar: true,
+          backgroundColor: '#09090b',
+          title: 'VYRO Sign In',
+          webPreferences: {
+            partition: getPartition(tab.isPrivate),
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+          },
+        },
+      };
+    }
     if (isSafeNavigableUrl(url)) {
       const next = createTabRecord(url, tab.isPrivate);
       tabs.push(next);
@@ -303,12 +338,34 @@ function ensureTabWebView(tab: TabItem): WebContentsView {
   return view;
 }
 
+const CHROME_DESKTOP_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
+const CHROME_MOBILE_UA =
+  'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36';
+
 function attachNetworkFilter(partitionName: string): void {
   const ses = session.fromPartition(partitionName);
+  ses.setUserAgent(isMobilePreview ? CHROME_MOBILE_UA : CHROME_DESKTOP_UA);
   ses.webRequest.onBeforeRequest((details, callback) => {
+    const reqUrl = details.url;
+    // Fast-path: bypass JS URL allocation for safe data:/blob:/vyro: and common CDN media chunks
+    if (
+      reqUrl.startsWith('data:') ||
+      reqUrl.startsWith('blob:') ||
+      reqUrl.startsWith('file:') ||
+      reqUrl.includes('.googlevideo.com/') ||
+      reqUrl.includes('.ytimg.com/') ||
+      reqUrl.includes('.ggpht.com/') ||
+      reqUrl.includes('fonts.gstatic.com/')
+    ) {
+      callback({ cancel: false });
+      return;
+    }
+
     const activeTab = tabs.find((t) => t.id === activeTabId);
-    const pageUrl = details.referrer || activeTab?.url || 'https://vyro.local';
-    const decision = evaluateNetworkRequest(details.url, details.resourceType, pageUrl, {
+    const hasExceptions = store.data.privacy.exceptions.length > 0;
+    const pageUrl = hasExceptions ? (details.referrer || activeTab?.url || 'https://vyro.local') : '';
+    const decision = evaluateNetworkRequest(reqUrl, details.resourceType, pageUrl, {
       shieldsEnabled: store.data.privacy.globalShieldsEnabled,
       exceptions: store.data.privacy.exceptions,
     });
@@ -322,7 +379,7 @@ function attachNetworkFilter(partitionName: string): void {
       if (decision.reason === 'youtube-ad-endpoint') {
         lastAdSkipLatencyMs = 6;
       }
-      const dom = extractDomain(pageUrl);
+      const dom = extractDomain(details.referrer || activeTab?.url || 'https://vyro.local');
       siteBlockedMap.set(dom, (siteBlockedMap.get(dom) ?? 0) + 1);
       if (activeTab) activeTab.blockedCount += 1;
     }
@@ -739,10 +796,10 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.on('vyro:get-stream-shield', (event) => {
-    event.returnValue = store.data.privacy.globalShieldsEnabled ? buildStreamAdShieldScript() : '';
+    event.returnValue = store.data.privacy.globalShieldsEnabled ? CACHED_STREAM_SHIELD_SCRIPT : '';
   });
   ipcMain.on('vyro:get-shield-script', (event) => {
-    event.returnValue = buildYouTubeShieldScript();
+    event.returnValue = CACHED_YT_SHIELD_SCRIPT;
   });
   ipcMain.on('vyro:webview-scroll', (_event, direction: 'up' | 'down') => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -854,7 +911,7 @@ function registerIpcHandlers(): void {
       const allCookies = await ses.cookies.get({});
       await Promise.all(
         allCookies
-          .filter((c) => !isYouTubeSessionCookie(c.domain))
+          .filter((c) => !isProtectedAuthCookie(c.domain))
           .map((c) => {
             const scheme = c.secure ? 'https' : 'http';
             const host = (c.domain || '').replace(/^\./, '');
@@ -1026,6 +1083,58 @@ function registerIpcHandlers(): void {
   handle('vyro:updater:getCurrentVersion', () => app.getVersion());
   handle('vyro:updater:checkForUpdates', (_e, repoOverride?: string) => {
     return checkGitHubLatestRelease(app.getVersion(), repoOverride ?? store.data.settings.githubRepo);
+  });
+
+  handle('vyro:auth:getStatus', async () => {
+    const ses = session.fromPartition('persist:vyro');
+    const [googleCookies, githubCookies] = await Promise.all([
+      ses.cookies.get({ domain: 'google.com' }).catch(() => []),
+      ses.cookies.get({ domain: 'github.com' }).catch(() => []),
+    ]);
+    const googleSignedIn = googleCookies.some((c) => c.name === 'SID' || c.name === 'SAPISID' || c.name === '__Secure-1PSID');
+    const githubSignedIn = githubCookies.some((c) => c.name === 'logged_in' && c.value === 'yes');
+    const ghUser = githubCookies.find((c) => c.name === 'dotcom_user')?.value;
+    return { googleSignedIn, githubSignedIn, githubUser: ghUser };
+  });
+
+  handle('vyro:auth:signIn', (_e, provider: 'google' | 'github') => {
+    const loginUrl = provider === 'google' ? 'https://accounts.google.com/' : 'https://github.com/login';
+    const tab = createTabRecord(loginUrl, false);
+    tab.title = provider === 'google' ? 'Google Sign In' : 'GitHub Sign In';
+    tabs.push(tab);
+    activeTabId = tab.id;
+    const v = ensureTabWebView(tab);
+    v.webContents.loadURL(tab.url).catch(() => {});
+    layoutActiveViews();
+    broadcastState();
+    return tab;
+  });
+
+  handle('vyro:auth:signOut', async (_e, provider: 'google' | 'github') => {
+    const ses = session.fromPartition('persist:vyro');
+    const targetDomains = provider === 'google' ? ['google.com', 'accounts.google.com'] : ['github.com', 'githubusercontent.com'];
+    const all = await ses.cookies.get({});
+    await Promise.all(
+      all
+        .filter((c) => {
+          const d = (c.domain || '').replace(/^\./, '').toLowerCase();
+          return targetDomains.some((td) => d === td || d.endsWith(`.${td}`));
+        })
+        .map((c) => {
+          const scheme = c.secure ? 'https' : 'http';
+          const host = (c.domain || '').replace(/^\./, '');
+          return ses.cookies.remove(`${scheme}://${host}${c.path || '/'}`, c.name).catch(() => {});
+        }),
+    );
+    const [googleCookies, githubCookies] = await Promise.all([
+      ses.cookies.get({ domain: 'google.com' }).catch(() => []),
+      ses.cookies.get({ domain: 'github.com' }).catch(() => []),
+    ]);
+    return {
+      googleSignedIn: googleCookies.some((c) => c.name === 'SID' || c.name === 'SAPISID' || c.name === '__Secure-1PSID'),
+      githubSignedIn: githubCookies.some((c) => c.name === 'logged_in' && c.value === 'yes'),
+      githubUser: githubCookies.find((c) => c.name === 'dotcom_user')?.value,
+    };
   });
 
   handle('vyro:system:checkBundleUpdated', () => ({ stale: isMobileBundleStale() }));
@@ -1391,12 +1500,43 @@ app.whenReady().then(() => {
   attachNetworkFilter('persist:vyro');
   attachNetworkFilter('vyro-private-ephemeral');
 
+  if (process.env.VYRO_SMOKE_TEST !== '1' && process.env.VYRO_SMOKE_MOBILE_2YT !== '1') {
+    const warmSes = session.fromPartition('persist:vyro');
+    for (const origin of [
+      'https://www.youtube.com',
+      'https://i.ytimg.com',
+      'https://duckduckgo.com',
+      'https://www.google.com',
+      'https://github.com',
+    ]) {
+      try { warmSes.preconnect({ url: origin, numSockets: 4 }); } catch { /* ignore */ }
+    }
+  }
+
   const initialTab = createTabRecord('vyro://home', false);
   tabs = [initialTab];
   activeTabId = initialTab.id;
 
   registerIpcHandlers();
   createWindow();
+
+  const waitForViewLoad = (wc: Electron.WebContents, timeoutMs = 8_000) =>
+    new Promise<void>((resolve) => {
+      if (!wc.isLoadingMainFrame()) { resolve(); return; }
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        wc.removeListener('dom-ready', finish);
+        wc.removeListener('did-finish-load', finish);
+        wc.removeListener('did-fail-load', finish);
+        resolve();
+      };
+      wc.once('dom-ready', finish);
+      wc.once('did-finish-load', finish);
+      wc.once('did-fail-load', finish);
+      setTimeout(finish, timeoutMs);
+    });
 
   const getActiveView = () => tabViews.get(activeTabId ?? '') ?? null;
   void startAgentServer({
@@ -1413,11 +1553,13 @@ app.whenReady().then(() => {
           const tab = createTabRecord(String(params.url ?? 'vyro://home'), Boolean(params.isPrivate));
           tabs.push(tab);
           if (params.activate !== false) activeTabId = tab.id;
+          layoutActiveViews(); broadcastState();
           if (!tab.url.startsWith('vyro://')) {
             const v = ensureTabWebView(tab);
-            v.webContents.loadURL(tab.url).catch(() => {});
+            const loadP = v.webContents.loadURL(tab.url).catch(() => {});
+            if (params.waitUntilReady) await waitForViewLoad(v.webContents);
+            else void loadP;
           }
-          layoutActiveViews(); broadcastState();
           return tab;
         }
         case 'tabs.navigate': {
@@ -1427,12 +1569,14 @@ app.whenReady().then(() => {
           if (!isSafeNavigableUrl(nextUrl)) throw new Error('Blocked unsafe URL');
           target.url = nextUrl;
           target.gradient = computeTabGradient(nextUrl);
+          layoutActiveViews(); broadcastState();
           if (!nextUrl.startsWith('vyro://')) {
             target.title = extractDomain(nextUrl);
             const v = ensureTabWebView(target);
-            v.webContents.loadURL(nextUrl).catch(() => {});
+            const loadP = v.webContents.loadURL(nextUrl).catch(() => {});
+            if (params.waitUntilReady) await waitForViewLoad(v.webContents);
+            else void loadP;
           }
-          layoutActiveViews(); broadcastState();
           return target;
         }
         case 'tabs.switch': {
@@ -1534,6 +1678,37 @@ app.whenReady().then(() => {
           return store.data.settings;
         }
         case 'system.status': return { version: app.getVersion(), tabCount: tabs.length, activeTabId, agent: getAgentStatus() };
+        case 'auth.status': {
+          const ses = session.fromPartition('persist:vyro');
+          const [g, gh] = await Promise.all([
+            ses.cookies.get({ domain: 'google.com' }).catch(() => []),
+            ses.cookies.get({ domain: 'github.com' }).catch(() => []),
+          ]);
+          return {
+            googleSignedIn: g.some((c) => c.name === 'SID' || c.name === 'SAPISID' || c.name === '__Secure-1PSID'),
+            githubSignedIn: gh.some((c) => c.name === 'logged_in' && c.value === 'yes'),
+            githubUser: gh.find((c) => c.name === 'dotcom_user')?.value,
+          };
+        }
+        case 'agent.context': {
+          const active = tabs.find((t) => t.id === activeTabId) ?? null;
+          const ses = session.fromPartition('persist:vyro');
+          const [g, gh] = await Promise.all([
+            ses.cookies.get({ domain: 'google.com' }).catch(() => []),
+            ses.cookies.get({ domain: 'github.com' }).catch(() => []),
+          ]);
+          return {
+            activeTab: active ? { id: active.id, title: active.title, url: active.url, isLoading: active.isLoading } : null,
+            tabCount: tabs.length,
+            tabs: tabs.map((t) => ({ id: t.id, title: t.title, url: t.url })),
+            auth: {
+              googleSignedIn: g.some((c) => c.name === 'SID' || c.name === 'SAPISID' || c.name === '__Secure-1PSID'),
+              githubSignedIn: gh.some((c) => c.name === 'logged_in' && c.value === 'yes'),
+              githubUser: gh.find((c) => c.name === 'dotcom_user')?.value,
+            },
+            shields: { enabled: store.data.privacy.globalShieldsEnabled, totalBlocked: store.data.privacy.totalBlocked },
+          };
+        }
         case 'system.close': setTimeout(() => mainWindow?.close(), 80); return { ok: true };
         default: throw new Error(`UNSUPPORTED_AGENT_ACTION: ${action}`);
       }
@@ -1586,7 +1761,10 @@ app.whenReady().then(() => {
     },
   }).catch(() => {});
 
-  app.on('will-quit', () => stopAgentServer());
+  app.on('will-quit', () => {
+    store?.saveSync();
+    stopAgentServer();
+  });
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

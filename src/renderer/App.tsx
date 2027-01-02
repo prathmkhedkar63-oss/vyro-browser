@@ -4,18 +4,22 @@ import {
   ArrowRight,
   ChevronDown,
   ChevronUp,
+  Home,
   Layers,
   Lock,
   Minus,
-  MoreHorizontal,
+  MoreVertical,
   Plus,
   RefreshCw,
   Search,
   Shield,
+  Star,
   Terminal,
+  UserCheck,
   X,
 } from 'lucide-react';
 import type {
+  AuthAccountStatus,
   BookmarkItem,
   BrowserUtilityAction,
   ClosedTabEntry,
@@ -37,6 +41,7 @@ import { TabsSheet } from './components/TabsSheet';
 import { PrivacyCenter } from './components/PrivacyCenter';
 import { LibraryAndVault } from './components/LibraryAndVault';
 import {
+  AccountsSheet,
   BrowserMenuSheet,
   type MenuSection,
   OfflineStateCard,
@@ -79,12 +84,17 @@ export const App: React.FC = () => {
     showFloatingHeadphones: false,
     showFloatingTabBubble: false,
   });
+  const [auth, setAuth] = useState<AuthAccountStatus>({
+    googleSignedIn: false,
+    githubSignedIn: false,
+  });
 
   // Overlay & UI states
   const [omniboxOpen, setOmniboxOpen] = useState(false);
   const [tabsOpen, setTabsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [accountsOpen, setAccountsOpen] = useState(false);
   const [librarySection, setLibrarySection] = useState<'bookmarks' | 'history' | 'downloads' | 'offline' | 'vault' | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
@@ -98,6 +108,9 @@ export const App: React.FC = () => {
   const [refreshingBundle, setRefreshingBundle] = useState(false);
   const [dockCompact, setDockCompact] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [viewportWidth, setViewportWidth] = useState<number>(
+    typeof window !== 'undefined' ? window.innerWidth : 1240,
+  );
   const [agentStatus, setAgentStatus] = useState<{
     enabled: boolean;
     paused: boolean;
@@ -106,28 +119,38 @@ export const App: React.FC = () => {
   }>({ enabled: false, paused: false, recentCount: 0, lastActionLabel: '' });
 
   const readerRef = useRef<HTMLDivElement | null>(null);
-  const inspectorRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
   const footerRef = useRef<HTMLElement | null>(null);
 
   const isElectron = window.vyro?.system.getPlatform() === 'electron';
   const isMobilePreview = window.vyro?.system.isMobilePreview() ?? false;
+  const isMobileUi = isMobilePreview || viewportWidth < 768;
 
   const activeTab = useMemo(() => tabs.find((t) => t.id === activeTabId) ?? tabs[0], [tabs, activeTabId]);
   const currentDomain = useMemo(() => extractDomain(activeTab?.url ?? 'vyro://home'), [activeTab?.url]);
   const isHome = !activeTab || activeTab.url.startsWith('vyro://');
+  const isBookmarked = useMemo(
+    () => Boolean(activeTab && !isHome && bookmarks.some((b) => b.url === activeTab.url)),
+    [activeTab, isHome, bookmarks],
+  );
+  const anyAccountSignedIn = auth.googleSignedIn || auth.githubSignedIn;
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     window.setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2200);
   }, []);
 
-  // Memoized overlay & find-bar handlers (hardware-back safeguard)
+  const refreshAuth = useCallback(async () => {
+    const st = await window.vyro?.auth?.getStatus().catch(() => null);
+    if (st) setAuth(st);
+  }, []);
+
   const closeAllOverlays = useCallback(() => {
     setOmniboxOpen(false);
     setTabsOpen(false);
     setMenuOpen(false);
     setPrivacyOpen(false);
+    setAccountsOpen(false);
     setLibrarySection(null);
     setSettingsOpen(false);
     setQrOpen(false);
@@ -146,6 +169,7 @@ export const App: React.FC = () => {
     tabsOpen ||
     menuOpen ||
     privacyOpen ||
+    accountsOpen ||
     Boolean(librarySection) ||
     settingsOpen ||
     qrOpen ||
@@ -160,7 +184,6 @@ export const App: React.FC = () => {
     return () => { off?.(); };
   }, []);
 
-  // Initial data sync & native IPC subscriptions
   useEffect(() => {
     const api = window.vyro;
     if (!api) return;
@@ -185,14 +208,16 @@ export const App: React.FC = () => {
         setSettings(st);
       })
       .catch(() => {});
+    void refreshAuth();
 
     const unsubState = api.system.onStateSync?.(({ tabs: nextTabs, activeTabId: nextId }) => {
       setTabs(nextTabs);
       setActiveTabId(nextId);
+      void refreshAuth();
     });
     const unsubBundle = api.system.onBundleUpdated?.(({ stale }) => setBundleStale(stale));
     const unsubScroll = api.system.onWebviewScroll?.((dir) => {
-      if (!isHome) setDockCompact(dir === 'down');
+      if (isMobileUi && !isHome) setDockCompact(dir === 'down');
     });
     const unsubChrome = api.system.onChromeAction?.(async (action) => {
       if (action === 'back') await api.tabs.goBack();
@@ -216,9 +241,8 @@ export const App: React.FC = () => {
       unsubScroll?.();
       unsubChrome?.();
     };
-  }, [isMobilePreview, isHome]);
+  }, [isMobilePreview, isMobileUi, isHome, refreshAuth]);
 
-  // Single visualViewport listener to avoid keyboard/toolbar overlap
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
@@ -235,28 +259,33 @@ export const App: React.FC = () => {
   }, [anyOverlayOpen]);
 
   useEffect(() => {
-    if (isHome) setDockCompact(false);
-  }, [isHome]);
+    if (isHome || !isMobileUi) setDockCompact(false);
+  }, [isHome, isMobileUi]);
 
+  // Measure actual top chrome & bottom chrome so Electron WebContentsView / Android WebView sit flush with zero overlap
   useEffect(() => {
     const syncInsets = () => {
-      const topEl = isHome ? headerRef.current : inspectorRef.current;
-      const top = topEl ? Math.ceil(topEl.getBoundingClientRect().bottom) : 0;
+      setViewportWidth(window.innerWidth);
+      const top = headerRef.current ? Math.ceil(headerRef.current.getBoundingClientRect().bottom) : 0;
       const viewportHeight = window.innerHeight;
-      const bottom = footerRef.current ? Math.ceil(viewportHeight - footerRef.current.getBoundingClientRect().top) : 48;
+      const bottom =
+        isMobileUi && footerRef.current
+          ? Math.max(0, Math.ceil(viewportHeight - footerRef.current.getBoundingClientRect().top))
+          : 0;
       window.vyro?.system.setViewportInsets?.({ top, bottom, viewportHeight }).catch(() => {});
     };
     syncInsets();
-    const timer = window.setTimeout(syncInsets, 200);
+    const timer = window.setTimeout(syncInsets, 160);
     window.addEventListener('resize', syncInsets);
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(syncInsets);
+    if (observer && headerRef.current) observer.observe(headerRef.current);
     if (observer && footerRef.current) observer.observe(footerRef.current);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener('resize', syncInsets);
       observer?.disconnect();
     };
-  }, [isHome, findBarOpen, isMobilePreview, dockCompact]);
+  }, [isHome, isMobileUi, findBarOpen, isMobilePreview, dockCompact, tabs.length]);
 
   useEffect(() => {
     const onOffline = () => setOffline(true);
@@ -269,12 +298,31 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Hardware-back / Escape handler
+  // Desktop Chrome/Brave keyboard shortcuts + Android hardware-back
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (findBarOpen) handleCloseFindBar();
         else if (anyOverlayOpen) closeAllOverlays();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        setOmniboxOpen(true);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 't') {
+        e.preventDefault();
+        window.vyro.tabs.create({ url: 'vyro://home', activate: true }).then(async () => {
+          setTabs(await window.vyro.tabs.list());
+          setActiveTabId(await window.vyro.tabs.getActiveId());
+        }).catch(() => {});
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w' && activeTabId) {
+        e.preventDefault();
+        window.vyro.tabs.close(activeTabId).then(async (res) => {
+          setLastClosed(res.closed);
+          setTabs(await window.vyro.tabs.list());
+          setActiveTabId(res.activeId);
+        }).catch(() => {});
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        window.vyro.tabs.reload().catch(() => {});
       }
     };
     const onPopState = () => {
@@ -288,7 +336,7 @@ export const App: React.FC = () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('popstate', onPopState);
     };
-  }, [anyOverlayOpen, findBarOpen, closeAllOverlays, handleCloseFindBar]);
+  }, [anyOverlayOpen, findBarOpen, activeTabId, closeAllOverlays, handleCloseFindBar]);
 
   useEffect(() => {
     if (readerHtml && readerRef.current) {
@@ -297,9 +345,10 @@ export const App: React.FC = () => {
   }, [readerHtml]);
 
   const handleNavigate = useCallback(async (queryOrUrl: string) => {
-    if (queryOrUrl.trim().startsWith('>')) {
+    const trimmed = queryOrUrl.trim();
+    if (trimmed.startsWith('>')) {
       try {
-        showToast(await runCommand(queryOrUrl));
+        showToast(await runCommand(trimmed));
         setSettings(await window.vyro.settings.get());
         setTabs(await window.vyro.tabs.list());
         setActiveTabId(await window.vyro.tabs.getActiveId());
@@ -308,11 +357,41 @@ export const App: React.FC = () => {
       }
       return;
     }
-    const updated = await window.vyro.tabs.navigate(queryOrUrl);
+    if (trimmed.toLowerCase().startsWith('@ai')) {
+      setAgentDrawerOpen(true);
+      return;
+    }
+    const updated = await window.vyro.tabs.navigate(trimmed);
     if (updated) {
       setTabs(await window.vyro.tabs.list());
       setHistory(await window.vyro.history.list());
     }
+  }, [showToast]);
+
+  const handleCreateTab = useCallback(async (isPrivate = false) => {
+    await window.vyro.tabs.create({ url: 'vyro://home', isPrivate, activate: true });
+    setTabs(await window.vyro.tabs.list());
+    setActiveTabId(await window.vyro.tabs.getActiveId());
+  }, []);
+
+  const handleCloseTab = useCallback(async (id: string) => {
+    const res = await window.vyro.tabs.close(id);
+    setLastClosed(res.closed);
+    setTabs(await window.vyro.tabs.list());
+    setActiveTabId(res.activeId);
+  }, []);
+
+  const handleSignIn = useCallback(async (provider: 'google' | 'github') => {
+    await window.vyro.auth?.signIn(provider);
+    setTabs(await window.vyro.tabs.list());
+    setActiveTabId(await window.vyro.tabs.getActiveId());
+    showToast(`Opening ${provider === 'google' ? 'Google' : 'GitHub'} sign-in`);
+  }, [showToast]);
+
+  const handleSignOut = useCallback(async (provider: 'google' | 'github') => {
+    const next = await window.vyro.auth?.signOut(provider);
+    if (next) setAuth(next);
+    showToast(`Signed out of ${provider === 'google' ? 'Google' : 'GitHub'}`);
   }, [showToast]);
 
   const handlePanicWipe = useCallback(async () => {
@@ -321,7 +400,7 @@ export const App: React.FC = () => {
     setActiveTabId(await window.vyro.tabs.getActiveId());
     setHistory(await window.vyro.history.list());
     closeAllOverlays();
-    showToast(res.preservedYoutube ? 'Session cleared · YouTube preserved' : 'Session cleared');
+    showToast(res.preservedYoutube ? 'Data cleared · Auth preserved' : 'Session cleared');
   }, [settings.preserveYoutubeOnWipe, closeAllOverlays, showToast]);
 
   const handleUtility = useCallback(
@@ -352,15 +431,12 @@ export const App: React.FC = () => {
 
   const handleMenuSection = useCallback(async (sec: MenuSection) => {
     if (sec === 'privacy') setPrivacyOpen(true);
+    else if (sec === 'accounts') setAccountsOpen(true);
     else if (sec === 'bookmarks' || sec === 'history' || sec === 'downloads' || sec === 'vault') setLibrarySection(sec);
     else if (sec === 'agent') setAgentDrawerOpen(true);
     else if (sec === 'settings') setSettingsOpen(true);
-    else if (sec === 'privateTab') {
-      await window.vyro.tabs.create({ url: 'vyro://home', isPrivate: true, activate: true });
-      setTabs(await window.vyro.tabs.list());
-      setActiveTabId(await window.vyro.tabs.getActiveId());
-    }
-  }, []);
+    else if (sec === 'privateTab') await handleCreateTab(true);
+  }, [handleCreateTab]);
 
   const rootClasses = `vyro-root h-screen w-screen flex flex-col bg-[#09090b] text-zinc-100 overflow-hidden relative ${
     settings.reducedMotionOverride === 'reduce' ? 'vyro-reduced-motion' : ''
@@ -368,145 +444,393 @@ export const App: React.FC = () => {
 
   return (
     <div className={rootClasses} style={{ paddingBottom: keyboardOffset }}>
-      {/* Mobile APK Preview Inspector Controls */}
-      {isMobilePreview && (
-        <div
-          ref={inspectorRef}
-          data-vyro-inspector="true"
-          className="shrink-0 z-50 h-8 px-3 bg-[#09090b] border-b border-white/10 flex items-center justify-between select-none"
-          style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
-        >
-          <div className="flex items-center gap-2">
-            <span className={`w-1.5 h-1.5 rounded-full ${bundleStale ? 'bg-amber-400' : 'bg-[#3ee6c1]'}`} />
-            <span className="vx-mono text-[10px] uppercase tracking-[0.14em] text-zinc-400">
-              Mobile Inspector
-            </span>
+      {/* Top Browser Chrome (Chrome / Brave Style for Desktop & Mobile) */}
+      <header ref={headerRef} className="shrink-0 z-30 bg-[#09090b] border-b border-white/[0.08]">
+        {/* Mobile APK Preview Inspector Controls */}
+        {isMobilePreview && (
+          <div
+            data-vyro-inspector="true"
+            className="h-8 px-3 bg-[#09090b] border-b border-white/10 flex items-center justify-between select-none"
+            style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+          >
+            <div className="flex items-center gap-2">
+              <span className={`w-1.5 h-1.5 rounded-full ${bundleStale ? 'bg-amber-400' : 'bg-[#3ee6c1]'}`} />
+              <span className="vx-mono text-[10px] uppercase tracking-[0.14em] text-zinc-400">Mobile Preview</span>
+            </div>
+            <div className="flex items-center gap-1" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+              <button
+                type="button"
+                onClick={async () => {
+                  setRefreshingBundle(true);
+                  try {
+                    await window.vyro.system.refreshMobileBundle();
+                    setBundleStale(false);
+                  } finally {
+                    setRefreshingBundle(false);
+                  }
+                }}
+                aria-label="Refresh mobile preview"
+                className="px-2 py-0.5 rounded-md border border-white/10 text-[10px] vx-mono text-zinc-300 hover:bg-white/5 flex items-center gap-1"
+              >
+                <RefreshCw className={`w-3 h-3 ${refreshingBundle ? 'animate-spin' : ''}`} />
+                <span>{bundleStale ? 'Update' : 'Refresh'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => window.vyro.system.minimizeWindow?.()}
+                aria-label="Minimize window"
+                className="w-6 h-6 rounded-md hover:bg-white/10 flex items-center justify-center text-zinc-400"
+              >
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => window.vyro.system.closeWindow?.()}
+                aria-label="Close window"
+                className="w-6 h-6 rounded-md hover:bg-rose-500/30 flex items-center justify-center text-zinc-400 hover:text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
-          <div className="flex items-center gap-1" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-            <button
-              type="button"
-              onClick={async () => {
-                setRefreshingBundle(true);
-                try {
-                  await window.vyro.system.refreshMobileBundle();
-                  setBundleStale(false);
-                } finally {
-                  setRefreshingBundle(false);
-                }
-              }}
-              aria-label="Refresh mobile preview"
-              className={`px-2 py-0.5 rounded-md border text-[10px] vx-mono flex items-center gap-1 ${
-                bundleStale
-                  ? 'border-amber-400/40 text-amber-300 bg-amber-500/10'
-                  : 'border-white/10 text-zinc-300 hover:bg-white/5'
-              }`}
-            >
-              <RefreshCw className={`w-3 h-3 ${refreshingBundle ? 'animate-spin' : ''}`} />
-              <span>{bundleStale ? 'Update' : 'Refresh'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => window.vyro.system.minimizeWindow?.()}
-              aria-label="Minimize window"
-              className="w-6 h-6 rounded-md hover:bg-white/10 flex items-center justify-center text-zinc-400"
-            >
-              <Minus className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => window.vyro.system.closeWindow?.()}
-              aria-label="Close window"
-              className="w-6 h-6 rounded-md hover:bg-rose-500/30 flex items-center justify-center text-zinc-400 hover:text-white"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
+        )}
 
-      {/* Minimal Top Bar: Home only */}
-      {isHome ? (
-        <header
-          ref={headerRef}
-          className="shrink-0 z-20 h-12 px-4 bg-[#09090b] border-b border-white/[0.07] flex items-center justify-between gap-2"
-        >
-          <div className="flex items-center gap-2.5">
-            <VyroLogo size="md" privateMode={activeTab?.isPrivate} />
-            {activeTab?.isPrivate && (
-              <span className="vx-mono text-[10px] uppercase tracking-[0.12em] text-zinc-400 border border-white/15 px-1.5 py-0.5 rounded">
-                Private
+        {/* DESKTOP: Classic Chrome/Brave Tab Strip + Main Navigation Toolbar */}
+        {!isMobileUi ? (
+          <div className="flex flex-col">
+            {/* Desktop Tab Strip */}
+            <div className="h-9 px-2 pt-1 bg-[#09090b] flex items-center gap-1 overflow-x-auto no-scrollbar border-b border-white/[0.06]">
+              {tabs.map((tab) => {
+                const isActive = tab.id === activeTab?.id;
+                const domain = tab.url.startsWith('vyro://') ? 'New Tab' : tab.title || extractDomain(tab.url);
+                return (
+                  <div
+                    key={tab.id}
+                    className={`group h-8 max-w-[190px] min-w-[110px] rounded-t-lg px-2.5 flex items-center gap-2 border border-b-0 transition-colors shrink-0 ${
+                      isActive
+                        ? 'bg-[#111114] border-white/15 text-zinc-100'
+                        : 'bg-transparent border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await window.vyro.tabs.switch(tab.id);
+                        setActiveTabId(tab.id);
+                      }}
+                      className="flex-1 min-w-0 flex items-center gap-1.5 text-left"
+                    >
+                      <SiteFavicon url={tab.url} title={tab.title} size={14} />
+                      <span className="text-[11.5px] font-medium truncate">{domain}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCloseTab(tab.id)}
+                      aria-label={`Close tab ${domain}`}
+                      className="w-4 h-4 rounded flex items-center justify-center text-zinc-500 hover:text-zinc-100 hover:bg-white/10 shrink-0"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => void handleCreateTab(false)}
+                aria-label="New Tab"
+                className="w-7 h-7 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+              <div className="flex-1" />
+              <span className="vx-mono text-[10px] text-zinc-500 px-2 hidden lg:inline">
+                {activeTab?.isPrivate ? 'PRIVATE · ' : ''}HELIOS-WEB READY
               </span>
-            )}
+            </div>
+
+            {/* Desktop Main Chrome/Brave Navigation Toolbar */}
+            <div className="h-11 px-3 bg-[#111114] flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => window.vyro.tabs.goBack()}
+                aria-label="Back"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-300 hover:bg-white/[0.08]"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => window.vyro.tabs.goForward()}
+                aria-label="Forward"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-300 hover:bg-white/[0.08]"
+              >
+                <ArrowRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => (activeTab?.isLoading ? window.vyro.tabs.stop() : window.vyro.tabs.reload())}
+                aria-label={activeTab?.isLoading ? 'Stop loading' : 'Reload page'}
+                className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-300 hover:bg-white/[0.08]"
+              >
+                {activeTab?.isLoading ? <X className="w-4 h-4" /> : <RefreshCw className="w-3.5 h-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleNavigate('vyro://home')}
+                aria-label="Home"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-300 hover:bg-white/[0.08]"
+              >
+                <Home className="w-3.5 h-3.5" />
+              </button>
+
+              {/* Center Chrome/Brave Pill Omnibox */}
+              <div className="flex-1 min-w-0 h-8 rounded-full bg-[#09090b] border border-white/10 hover:border-white/25 px-3 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOmniboxOpen(true)}
+                  aria-label="Search or enter address"
+                  className="flex-1 min-w-0 flex items-center gap-2 text-left"
+                >
+                  {isHome ? (
+                    <Search className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                  ) : (
+                    <Lock className="w-3.5 h-3.5 text-[#3ee6c1] shrink-0" />
+                  )}
+                  <span className="truncate text-[12.5px] text-zinc-200 vx-mono">
+                    {isHome ? 'Search, URL, or >command' : activeTab?.url}
+                  </span>
+                </button>
+                {!isHome && activeTab && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await window.vyro.bookmarks.toggle(activeTab.title || currentDomain, activeTab.url);
+                      setBookmarks(res.items);
+                      showToast(res.bookmarked ? 'Bookmarked' : 'Removed bookmark');
+                    }}
+                    aria-label="Bookmark this page"
+                    className={`w-6 h-6 rounded-full flex items-center justify-center ${
+                      isBookmarked ? 'text-[#3ee6c1]' : 'text-zinc-500 hover:text-zinc-200'
+                    }`}
+                  >
+                    <Star className={`w-3.5 h-3.5 ${isBookmarked ? 'fill-current' : ''}`} />
+                  </button>
+                )}
+              </div>
+
+              {/* Right Chrome/Brave Controls: Shield, Google/GitHub Accounts, AI, Tabs, Menu */}
+              <button
+                type="button"
+                onClick={() => setPrivacyOpen(true)}
+                className="h-8 px-2.5 rounded-full bg-[#09090b] border border-white/10 hover:border-white/25 vx-mono text-[10.5px] text-zinc-200 flex items-center gap-1.5 shrink-0"
+              >
+                <Shield className={`w-3.5 h-3.5 ${privacy.globalShieldsEnabled ? 'text-[#3ee6c1]' : 'text-amber-400'}`} />
+                <span>{privacy.totalBlocked} Blocked</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAccountsOpen(true)}
+                aria-label="Accounts and Sign In"
+                className={`h-8 px-2.5 rounded-full border vx-mono text-[10.5px] flex items-center gap-1.5 shrink-0 ${
+                  anyAccountSignedIn
+                    ? 'bg-[#3ee6c1]/10 border-[#3ee6c1]/35 text-[#3ee6c1]'
+                    : 'bg-[#09090b] border-white/10 text-zinc-300 hover:border-white/25'
+                }`}
+              >
+                <UserCheck className="w-3.5 h-3.5" />
+                <span>{auth.githubUser ? `@${auth.githubUser}` : anyAccountSignedIn ? 'Signed In' : 'Sign In'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAgentDrawerOpen(true)}
+                aria-label="Open Agent & CLI Drawer"
+                className={`h-8 px-2.5 rounded-full border vx-mono text-[10.5px] flex items-center gap-1 shrink-0 ${
+                  agentStatus.enabled && !agentStatus.paused
+                    ? 'border-[#3ee6c1]/40 text-[#3ee6c1] bg-[#3ee6c1]/10'
+                    : 'border-white/10 text-zinc-300 bg-[#09090b] hover:border-white/25'
+                }`}
+              >
+                <Terminal className="w-3.5 h-3.5" />
+                <span>{agentStatus.enabled ? (agentStatus.paused ? 'PAUSED' : 'AI') : 'AI'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTabsOpen(true)}
+                aria-label="Open Tab Switcher"
+                className="h-8 px-2 rounded-full bg-[#09090b] border border-white/10 hover:border-white/25 vx-mono text-[11px] text-zinc-200 flex items-center gap-1 shrink-0"
+              >
+                <Layers className="w-3.5 h-3.5 text-zinc-400" />
+                <span>{tabs.length}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMenuOpen(true)}
+                aria-label="Open Menu"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-300 hover:bg-white/[0.08] shrink-0"
+              >
+                <MoreVertical className="w-4 h-4" />
+              </button>
+            </div>
           </div>
-          <div className="flex items-center gap-1.5">
+        ) : isHome ? (
+          /* MOBILE Home Top Bar */
+          <div className="h-12 px-3 bg-[#09090b] flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <VyroLogo size="md" privateMode={activeTab?.isPrivate} />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPrivacyOpen(true)}
+                className="vx-panel h-7 px-2 rounded-md vx-mono text-[10.5px] text-zinc-200 flex items-center gap-1"
+              >
+                <Shield className={`w-3 h-3 ${privacy.globalShieldsEnabled ? 'text-[#3ee6c1]' : 'text-amber-400'}`} />
+                <span>{privacy.totalBlocked} Blocked</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAccountsOpen(true)}
+                aria-label="Accounts and Sign In"
+                className={`h-7 px-2 rounded-md border vx-mono text-[10px] flex items-center gap-1 ${
+                  anyAccountSignedIn
+                    ? 'border-[#3ee6c1]/35 text-[#3ee6c1] bg-[#3ee6c1]/10'
+                    : 'border-white/10 text-zinc-300 bg-[#111114]'
+                }`}
+              >
+                <UserCheck className="w-3 h-3" />
+                <span>{anyAccountSignedIn ? 'Account' : 'Login'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAgentDrawerOpen(true)}
+                aria-label="Open Agent & CLI Drawer"
+                className={`h-7 px-2 rounded-md border vx-mono text-[10px] font-medium flex items-center gap-1 ${
+                  agentStatus.enabled && !agentStatus.paused
+                    ? 'border-[#3ee6c1]/40 text-[#3ee6c1] bg-[#3ee6c1]/10'
+                    : 'border-white/10 text-zinc-300 bg-[#111114]'
+                }`}
+              >
+                <Terminal className="w-3 h-3" />
+                <span>AI</span>
+              </button>
+            </div>
+          </div>
+        ) : !dockCompact ? (
+          /* MOBILE Active Webpage Top Chrome/Brave Address Bar */
+          <div className="h-11 px-2 bg-[#111114] flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setPrivacyOpen(true)}
-              className="vx-panel hover:border-white/25 h-7 px-2.5 rounded-md vx-mono text-[10.5px] text-zinc-200 flex items-center gap-1.5"
+              onClick={() => void handleNavigate('vyro://home')}
+              aria-label="Home"
+              className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-100 shrink-0"
             >
-              <Shield className={`w-3 h-3 ${privacy.globalShieldsEnabled ? 'text-[#3ee6c1]' : 'text-amber-400'}`} />
-              <span>{privacy.totalBlocked} Blocked</span>
+              <Home className="w-4 h-4" />
             </button>
             <button
               type="button"
-              onClick={() => setAgentDrawerOpen(true)}
-              aria-label="Open Agent & CLI Drawer"
-              className={`h-7 px-2 rounded-md border vx-mono text-[10px] font-medium flex items-center gap-1 ${
-                agentStatus.enabled && !agentStatus.paused
-                  ? 'border-[#3ee6c1]/40 text-[#3ee6c1] bg-[#3ee6c1]/10'
-                  : 'border-white/10 text-zinc-300 bg-[#111114] hover:border-white/25'
-              }`}
+              onClick={() => setOmniboxOpen(true)}
+              aria-label="Search or enter address"
+              className="flex-1 min-w-0 h-8 px-3 rounded-full bg-[#09090b] border border-white/10 vx-mono text-[11.5px] text-zinc-200 flex items-center gap-1.5"
             >
-              <Terminal className="w-3 h-3" />
-              <span>{agentStatus.enabled ? (agentStatus.paused ? 'PAUSED' : 'AGENT') : 'CLI'}</span>
+              <Lock className="w-3 h-3 text-[#3ee6c1] shrink-0" />
+              <span className="truncate">{currentDomain}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => (activeTab?.isLoading ? window.vyro.tabs.stop() : window.vyro.tabs.reload())}
+              aria-label="Reload page"
+              className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-300 shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${activeTab?.isLoading ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setDockCompact(true)}
+              aria-label="Minimize bar to full-screen"
+              className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-400 shrink-0"
+            >
+              <ChevronDown className="w-4 h-4" />
             </button>
           </div>
-        </header>
-      ) : activeTab?.isLoading ? (
-        <div className="shrink-0 w-full h-[2px] bg-white/[0.06] overflow-hidden z-20">
-          <div className="h-full vx-load-bar w-[72%]" />
-        </div>
-      ) : null}
+        ) : null}
 
-      {/* Find-in-Page Bar */}
-      {findBarOpen && (
-        <div className="shrink-0 px-4 py-2 bg-[#111114] border-b border-white/10 flex items-center gap-2 z-20">
-          <Search className="w-3.5 h-3.5 text-zinc-400" />
-          <input
-            type="search"
-            autoFocus
-            value={findQuery}
-            onChange={(e) => {
-              setFindQuery(e.target.value);
-              window.vyro.tabs.runUtility('findInPage', { query: e.target.value });
-            }}
-            placeholder="Find in page..."
-            className="flex-1 bg-transparent text-[13px] text-zinc-100 focus:outline-none"
-          />
-          <button type="button" onClick={handleCloseFindBar} aria-label="Close find bar" className="text-zinc-500 hover:text-zinc-100">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+        {/* Loading Progress Strip */}
+        {activeTab?.isLoading && (
+          <div className="w-full h-[2px] bg-white/[0.06] overflow-hidden">
+            <div className="h-full vx-load-bar w-[72%]" />
+          </div>
+        )}
 
-      {/* Main Content */}
-      <main className={`flex-1 overflow-y-auto no-scrollbar ${isHome ? 'px-4 py-6 sm:py-10' : 'p-0'}`}>
+        {/* Find-in-Page Bar */}
+        {findBarOpen && (
+          <div className="px-4 py-2 bg-[#111114] border-t border-white/10 flex items-center gap-2">
+            <Search className="w-3.5 h-3.5 text-zinc-400" />
+            <input
+              type="search"
+              autoFocus
+              value={findQuery}
+              onChange={(e) => {
+                setFindQuery(e.target.value);
+                window.vyro.tabs.runUtility('findInPage', { query: e.target.value });
+              }}
+              placeholder="Find in page..."
+              className="flex-1 bg-transparent text-[13px] text-zinc-100 focus:outline-none"
+            />
+            <button type="button" onClick={handleCloseFindBar} aria-label="Close find bar" className="text-zinc-500 hover:text-zinc-100">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+      </header>
+
+      {/* Main Content (Chrome/Brave New Tab Page OR Edge-to-edge WebView) */}
+      <main className={`flex-1 overflow-y-auto no-scrollbar ${isHome ? 'px-4 py-6 sm:py-12' : 'p-0'}`}>
         {offline && <OfflineStateCard onRetry={() => setOffline(!navigator.onLine)} />}
 
         {isHome ? (
           <div className="max-w-xl mx-auto flex flex-col gap-5">
-            {/* Search / URL / >command input trigger */}
+            {/* Clean Chrome/Brave Center Wordmark + Status */}
+            <div className="flex flex-col items-center gap-2 text-center pt-1">
+              <VyroLogo size="lg" privateMode={activeTab?.isPrivate} />
+              <div className="flex flex-wrap items-center justify-center gap-1.5 vx-mono text-[10.5px]">
+                <button
+                  type="button"
+                  onClick={() => handleSignIn('google')}
+                  className={`px-2.5 py-1 rounded-full border ${
+                    auth.googleSignedIn
+                      ? 'border-[#3ee6c1]/35 text-[#3ee6c1] bg-[#3ee6c1]/10'
+                      : 'border-white/10 text-zinc-300 bg-[#111114] hover:border-white/25'
+                  }`}
+                >
+                  {auth.googleSignedIn ? 'Google: Active' : 'Sign in with Google'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSignIn('github')}
+                  className={`px-2.5 py-1 rounded-full border ${
+                    auth.githubSignedIn
+                      ? 'border-[#3ee6c1]/35 text-[#3ee6c1] bg-[#3ee6c1]/10'
+                      : 'border-white/10 text-zinc-300 bg-[#111114] hover:border-white/25'
+                  }`}
+                >
+                  {auth.githubSignedIn ? `GitHub: ${auth.githubUser ? `@${auth.githubUser}` : 'Active'}` : 'Sign in with GitHub'}
+                </button>
+              </div>
+            </div>
+
+            {/* Pill Search / URL / >command Input */}
             <div className="flex flex-col gap-2">
               <button
                 type="button"
+                aria-label="Search or enter address"
                 onClick={() => setOmniboxOpen(true)}
-                className="vx-panel hover:border-white/25 rounded-lg px-3.5 py-3 flex items-center gap-2.5 w-full text-left transition-colors"
+                className="vx-panel hover:border-white/25 rounded-full px-4 py-3 flex items-center gap-3 w-full text-left transition-colors"
               >
                 <Search className="w-4 h-4 text-zinc-400 shrink-0" />
-                <span className="flex-1 vx-mono text-[13px] text-zinc-500 truncate">
+                <span className="flex-1 vx-mono text-[13px] text-zinc-400 truncate">
                   Search, URL, or &gt;command
                 </span>
-                <span className="vx-mono px-1.5 py-0.5 rounded bg-[#18181b] border border-white/10 text-[10px] uppercase text-zinc-300 shrink-0">
+                <span className="vx-mono px-2 py-0.5 rounded-full bg-[#18181b] border border-white/10 text-[10px] uppercase text-zinc-300 shrink-0">
                   {settings.searchEngine === 'duckduckgo' ? 'DDG' : settings.searchEngine}
                 </span>
               </button>
@@ -522,10 +846,10 @@ export const App: React.FC = () => {
               />
             </div>
 
-            {/* Favorites Grid (responsive mobile 4-col, desktop 4-8 col) */}
+            {/* Chrome/Brave Style Top Sites Shortcuts */}
             <section aria-label="Favorites">
               <div className="flex items-center justify-between mb-2 px-0.5">
-                <span className="vx-mono text-[10px] uppercase tracking-[0.14em] text-zinc-500">Favorites</span>
+                <span className="vx-mono text-[10px] uppercase tracking-[0.14em] text-zinc-500">Top Sites</span>
                 <button
                   type="button"
                   onClick={() => setTabsOpen(true)}
@@ -534,13 +858,13 @@ export const App: React.FC = () => {
                   {tabs.length} Open
                 </button>
               </div>
-              <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+              <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
                 {shortcuts.map((sc) => (
                   <button
                     key={sc.id}
                     type="button"
-                    onClick={() => handleNavigate(sc.url)}
-                    className="vx-panel hover:border-white/25 rounded-lg py-3 px-2 flex flex-col items-center gap-1.5 transition-colors"
+                    onClick={() => void handleNavigate(sc.url)}
+                    className="vx-panel hover:border-white/25 rounded-xl py-3 px-2 flex flex-col items-center gap-1.5 transition-colors"
                   >
                     <SiteFavicon url={sc.url} title={sc.title} size={24} />
                     <span className="text-[11px] font-medium text-zinc-300 truncate max-w-full">{sc.title}</span>
@@ -549,8 +873,8 @@ export const App: React.FC = () => {
               </div>
             </section>
 
-            {/* One-line Monospace Telemetry Strip */}
-            <div className="vx-panel rounded-lg px-3 py-2 flex items-center justify-between gap-2 vx-mono text-[10.5px] text-zinc-400">
+            {/* Brave-style Compact Telemetry + AI Plane Strip */}
+            <div className="vx-panel rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 vx-mono text-[10.5px] text-zinc-400">
               <span className="flex items-center gap-2 min-w-0 truncate">
                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${privacy.globalShieldsEnabled ? 'bg-[#3ee6c1]' : 'bg-amber-400'}`} />
                 <span className="truncate">
@@ -567,7 +891,6 @@ export const App: React.FC = () => {
             </div>
           </div>
         ) : (
-          /* Edge-to-edge Active Browsing (WebContentsView on Electron / VyroWebViewPlugin on Android / fallback iframe) */
           <div className="h-full flex flex-col">
             {!isElectron && window.vyro?.system.getPlatform() !== 'android' && (
               <iframe
@@ -601,115 +924,88 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Minimal Collapsible Bottom Navigation Dock */}
-      <footer
-        ref={footerRef}
-        className={`shrink-0 z-30 flex items-center justify-center bg-[#09090b] transition-all duration-150 ${
-          !isHome && dockCompact
-            ? isElectron
-              ? 'h-0 overflow-hidden border-0 p-0'
-              : 'h-10 px-2'
-            : 'h-13 px-2 border-t border-white/[0.08]'
-        }`}
-      >
-        {!isHome && dockCompact ? (
-          <div className="vx-panel rounded-lg h-7 px-2.5 flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setOmniboxOpen(true)}
-              className="min-w-0 flex items-center gap-1.5 vx-mono text-[11px] text-zinc-200"
-            >
-              <Lock className="w-3 h-3 text-[#3ee6c1] shrink-0" />
-              <span className="truncate max-w-[140px]">{currentDomain}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setDockCompact(false)}
-              aria-label="Expand browser bar"
-              className="vx-mono text-[10.5px] text-zinc-400 hover:text-zinc-100 flex items-center gap-0.5 shrink-0"
-            >
-              <span>{tabs.length}</span>
-              <ChevronUp className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        ) : (
-          <nav
-            aria-label="Browser Navigation Dock"
-            className="w-full max-w-2xl h-10 flex items-center justify-between gap-1"
-          >
-            <button
-              type="button"
-              onClick={() => window.vyro.tabs.goBack()}
-              aria-label="Back"
-              className="w-8 h-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => window.vyro.tabs.goForward()}
-              aria-label="Forward"
-              className="w-8 h-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]"
-            >
-              <ArrowRight className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setOmniboxOpen(true)}
-              aria-label="Search or enter address"
-              className="flex-1 min-w-0 h-8 px-2.5 rounded-md vx-panel hover:border-white/25 vx-mono text-[11.5px] text-zinc-200 flex items-center justify-center gap-1.5"
-            >
-              {isHome ? (
-                <Search className="w-3.5 h-3.5 shrink-0 text-zinc-500" />
-              ) : (
-                <Lock className="w-3 h-3 shrink-0 text-[#3ee6c1]" />
-              )}
-              <span className="truncate">{isHome ? 'Search or >cmd' : currentDomain}</span>
-            </button>
-            {isHome && (
+      {/* MOBILE Bottom Chrome/Brave Navigation Dock (Desktop uses top tab/tool bar!) */}
+      {isMobileUi && (
+        <footer
+          ref={footerRef}
+          className={`shrink-0 z-30 flex items-center justify-center bg-[#09090b] transition-all duration-150 ${
+            !isHome && dockCompact
+              ? isElectron
+                ? 'h-0 overflow-hidden border-0 p-0'
+                : 'h-10 px-2'
+              : 'h-12 px-2 border-t border-white/[0.08]'
+          }`}
+        >
+          {!isHome && dockCompact ? (
+            <div className="vx-panel rounded-full h-7 px-3 flex items-center gap-2">
               <button
                 type="button"
-                onClick={async () => {
-                  await window.vyro.tabs.create({ url: 'vyro://home', activate: true });
-                  setTabs(await window.vyro.tabs.list());
-                  setActiveTabId(await window.vyro.tabs.getActiveId());
-                }}
+                onClick={() => setOmniboxOpen(true)}
+                className="min-w-0 flex items-center gap-1.5 vx-mono text-[11px] text-zinc-200"
+              >
+                <Lock className="w-3 h-3 text-[#3ee6c1] shrink-0" />
+                <span className="truncate max-w-[140px]">{currentDomain}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDockCompact(false)}
+                aria-label="Expand browser bar"
+                className="vx-mono text-[10.5px] text-zinc-400 hover:text-zinc-100 flex items-center gap-0.5 shrink-0"
+              >
+                <span>{tabs.length}</span>
+                <ChevronUp className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            <nav
+              aria-label="Browser Navigation Dock"
+              className="w-full max-w-md h-10 flex items-center justify-between gap-1"
+            >
+              <button
+                type="button"
+                onClick={() => window.vyro.tabs.goBack()}
+                aria-label="Back"
+                className="w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-100"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => window.vyro.tabs.goForward()}
+                aria-label="Forward"
+                className="w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-100"
+              >
+                <ArrowRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCreateTab(false)}
                 aria-label="New Tab"
-                className="w-8 h-8 rounded-md vx-panel-2 hover:border-white/25 flex items-center justify-center text-zinc-100 shrink-0"
+                className="w-9 h-9 rounded-full vx-panel-2 flex items-center justify-center text-zinc-100"
               >
                 <Plus className="w-4 h-4" />
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setTabsOpen(true)}
-              aria-label="Open Tab Switcher"
-              className="h-8 px-2 rounded-md vx-panel hover:border-white/25 vx-mono text-[11px] text-zinc-200 flex items-center gap-1 shrink-0"
-            >
-              <Layers className="w-3.5 h-3.5 text-zinc-400" />
-              <span>{tabs.length}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMenuOpen(true)}
-              aria-label="Open Menu"
-              className="w-8 h-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]"
-            >
-              <MoreHorizontal className="w-4 h-4" />
-            </button>
-            {!isHome && (
               <button
                 type="button"
-                onClick={() => setDockCompact(true)}
-                aria-label="Minimize bar to full-screen"
-                className="w-8 h-8 rounded-md flex items-center justify-center text-zinc-500 hover:text-zinc-100 hover:bg-white/[0.06]"
+                onClick={() => setTabsOpen(true)}
+                aria-label="Open Tab Switcher"
+                className="h-8 px-2.5 rounded-lg vx-panel vx-mono text-[11px] text-zinc-200 flex items-center gap-1"
               >
-                <ChevronDown className="w-4 h-4" />
+                <Layers className="w-3.5 h-3.5 text-zinc-400" />
+                <span>{tabs.length}</span>
               </button>
-            )}
-          </nav>
-        )}
-      </footer>
+              <button
+                type="button"
+                onClick={() => setMenuOpen(true)}
+                aria-label="Open Menu"
+                className="w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-100"
+              >
+                <MoreVertical className="w-4 h-4" />
+              </button>
+            </nav>
+          )}
+        </footer>
+      )}
 
       {/* Sheets & Modals */}
       <OmniboxOverlay
@@ -732,16 +1028,9 @@ export const App: React.FC = () => {
           setActiveTabId(id);
           setTabsOpen(false);
         }}
-        onCloseTab={async (id) => {
-          const res = await window.vyro.tabs.close(id);
-          setLastClosed(res.closed);
-          setTabs(await window.vyro.tabs.list());
-          setActiveTabId(res.activeId);
-        }}
+        onCloseTab={handleCloseTab}
         onCreateTab={async (isPrivate) => {
-          await window.vyro.tabs.create({ url: 'vyro://home', isPrivate, activate: true });
-          setTabs(await window.vyro.tabs.list());
-          setActiveTabId(await window.vyro.tabs.getActiveId());
+          await handleCreateTab(isPrivate);
           setTabsOpen(false);
         }}
         onRestoreClosed={async () => {
@@ -760,6 +1049,14 @@ export const App: React.FC = () => {
         onUtility={handleUtility}
         onPanicWipe={handlePanicWipe}
         onClose={() => setMenuOpen(false)}
+      />
+      <AccountsSheet
+        open={accountsOpen}
+        auth={auth}
+        onSignIn={handleSignIn}
+        onSignOut={handleSignOut}
+        onRefresh={refreshAuth}
+        onClose={() => setAccountsOpen(false)}
       />
       <PrivacyCenter
         open={privacyOpen}
@@ -827,24 +1124,9 @@ export const App: React.FC = () => {
         onClose={() => setAgentDrawerOpen(false)}
       />
 
-      {agentStatus.enabled && agentStatus.recentCount > 0 && !agentStatus.paused && (
-        <button
-          type="button"
-          onClick={async () => {
-            const next = await window.vyro.system.setAgentPaused?.(true);
-            if (next) setAgentStatus(next);
-            showToast('Agent paused');
-          }}
-          className="fixed top-14 right-3 z-50 vx-panel px-2.5 py-1 rounded-md vx-mono text-[10.5px] font-medium text-[#3ee6c1] border-[#3ee6c1]/40 flex items-center gap-1.5"
-        >
-          <span className="w-1.5 h-1.5 rounded-full bg-[#3ee6c1]" />
-          <span>AI Active · Stop</span>
-        </button>
-      )}
-
       {toast && (
         <div
-          className={`fixed ${isHome ? 'top-14' : 'bottom-14'} left-1/2 -translate-x-1/2 z-50 whitespace-nowrap vx-panel px-3 py-1.5 rounded-md vx-mono text-[11px] text-zinc-100`}
+          className={`fixed ${isMobileUi && !isHome ? 'bottom-14' : 'bottom-4'} left-1/2 -translate-x-1/2 z-50 whitespace-nowrap vx-panel px-3 py-1.5 rounded-md vx-mono text-[11px] text-zinc-100`}
         >
           {toast}
         </div>
