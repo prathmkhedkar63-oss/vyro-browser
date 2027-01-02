@@ -20,7 +20,7 @@ Privacy-first **Prismatic Chrome** browser built with **Electron (Chromium)**, *
 - References: [Lantern source](https://github.com/getlantern/lantern), [pricing](https://lantern.io/pricing), [downloads](https://lantern.io/download).
 
 ## Android APK
-- [Download the v1.7.0 preview APK](artifacts/VYRO-v1.7.0-preview.1.apk) from the `main` branch. This is a debug-signed build, not a Play Store release.
+- [Download the v1.7.0 APK](artifacts/VYRO-v1.7.0.apk) from the `main` branch. This is a debug-signed build, not a Play Store release.
 
 ## Quick Launch on Windows PC (Without Android Device)
 - **Mobile APK Inspector on PC**: Double-click [`launch-vyro-mobile-preview.bat`](launch-vyro-mobile-preview.bat) — auto-rebuilds `dist-mobile` if updated and opens the frameless phone shell with top **Refresh / Update & Refresh**, **Minimize**, and **Close** controls.
