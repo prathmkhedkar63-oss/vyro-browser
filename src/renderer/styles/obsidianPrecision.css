@@ -41,13 +41,13 @@ body,
 }
 
 .vx-btn-primary {
-  background-color: #f4f4f5;
+  background-color: var(--vyro-accent);
   color: #09090b;
-  border: 1px solid #f4f4f5;
+  border: 1px solid var(--vyro-accent);
 }
 
 .vx-btn-primary:hover {
-  background-color: #ffffff;
+  filter: brightness(1.08);
 }
 
 .vx-load-bar {
@@ -78,4 +78,35 @@ body,
 .vyro-reduced-motion *::after {
   animation-duration: 0.01ms !important;
   transition-duration: 0.01ms !important;
+}
+
+.vyro-root[data-density="compact"] {
+  font-size: 0.95rem;
+}
+
+.vyro-root[data-density="comfortable"] {
+  font-size: 1rem;
+}
+
+.vyro-root[data-density="compact"] header .h-11 {
+  height: 2.5rem;
+}
+
+.vyro-root[data-density="compact"] header .h-9 {
+  height: 2rem;
+}
+
+.vyro-root[data-density="compact"] .vx-panel.rounded-lg,
+.vyro-root[data-density="compact"] .vx-panel-2.rounded-lg {
+  padding: 0.6rem;
+}
+
+.vyro-root[data-contrast="high"] {
+  --vyro-line: rgba(255, 255, 255, 0.24);
+  --vyro-line-strong: rgba(255, 255, 255, 0.42);
+  --vyro-muted: #d4d4d8;
+}
+
+.vyro-root[data-contrast="high"] .text-zinc-500 {
+  color: #d4d4d8;
 }

@@ -37,7 +37,7 @@ export const SiteFavicon: React.FC<SiteFaviconProps> = ({ url, title = '', size 
   if (isInternal) {
     return (
       <span
-        className={`inline-flex items-center justify-center rounded-lg bg-white/10 text-[#3ee6c1] shrink-0 ${className}`}
+        className={`inline-flex items-center justify-center rounded-lg bg-white/10 text-[var(--vyro-accent)] shrink-0 ${className}`}
         style={{ width: size, height: size }}
       >
         <Globe style={{ width: Math.round(size * 0.58), height: Math.round(size * 0.58) }} />

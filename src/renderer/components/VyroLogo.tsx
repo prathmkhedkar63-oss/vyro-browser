@@ -43,7 +43,7 @@ export const ShieldBadge: React.FC<ShieldBadgeProps> = ({ size = 44, paused = fa
     className={`shrink-0 rounded-lg border flex items-center justify-center ${
       paused
         ? 'bg-amber-500/10 border-amber-400/35 text-amber-300'
-        : 'bg-[#3ee6c1]/10 border-[#3ee6c1]/30 text-[#3ee6c1]'
+        : 'bg-[var(--vyro-accent)]/10 border-[var(--vyro-accent)]/30 text-[var(--vyro-accent)]'
     }`}
     style={{ width: size, height: size }}
     aria-hidden="true"

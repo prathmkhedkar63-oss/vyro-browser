@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   ArrowRight,
@@ -10,6 +10,7 @@ import {
   Download,
   EyeOff,
   History,
+  Languages,
   Lock,
   LogOut,
   Monitor,
@@ -31,7 +32,7 @@ import type {
   ReleaseUpdateInfo,
   SearchEngineId,
   VyroSettings,
-  VpnStatus,
+  LanternLaunchResult,
 } from '../../shared/types';
 import { ShieldBadge } from './VyroLogo';
 import { SiteFavicon } from './SiteFavicon';
@@ -138,7 +139,7 @@ export const OmniboxOverlay: React.FC<OmniboxOverlayProps> = ({
               <span className="text-[12.5px] text-zinc-100 truncate vx-mono">
                 {isCommand ? `Run ${text.trim()}` : `Search "${text.trim()}"`}
               </span>
-              <span className="vx-mono text-[10px] text-[#3ee6c1] uppercase shrink-0 ml-2">
+              <span className="vx-mono text-[10px] text-[var(--vyro-accent)] uppercase shrink-0 ml-2">
                 {isCommand ? 'CMD' : activeEngine}
               </span>
             </button>
@@ -217,6 +218,7 @@ export const BrowserMenuSheet: React.FC<BrowserMenuProps> = ({
 
   const utilities: Array<{ label: string; id: BrowserUtilityAction; icon: React.ComponentType<{ className?: string }> }> = [
     { label: 'Reader Mode', id: 'readerMode', icon: BookOpen },
+    { label: 'Translate with Google', id: 'translate', icon: Languages },
     { label: 'Find in Page', id: 'findInPage', icon: Search },
     { label: isDesktopMode ? 'Mobile Mode' : 'Desktop Mode', id: 'desktopMode', icon: Monitor },
     { label: 'QR Share', id: 'qrShare', icon: QrCode },
@@ -302,25 +304,9 @@ interface SettingsSheetProps {
 export const SettingsSheet: React.FC<SettingsSheetProps> = ({ open, settings, onUpdate, onClose }) => {
   const [updateInfo, setUpdateInfo] = useState<ReleaseUpdateInfo | null>(null);
   const [checking, setChecking] = useState(false);
-  const [vpnStatus, setVpnStatus] = useState<VpnStatus | null>(null);
-  const [vpnBusy, setVpnBusy] = useState(false);
-  const [vpnError, setVpnError] = useState('');
-  const vpnFileInput = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    window.vyro.vpn.getStatus()
-      .then((status) => {
-        if (active) setVpnStatus(status);
-      })
-      .catch((error: unknown) => {
-        if (active) setVpnError(error instanceof Error ? error.message : String(error));
-      });
-    return () => {
-      active = false;
-    };
-  }, [open]);
+  const [lanternResult, setLanternResult] = useState<LanternLaunchResult | null>(null);
+  const [lanternBusy, setLanternBusy] = useState(false);
+  const [lanternError, setLanternError] = useState('');
 
   if (!open) return null;
 
@@ -334,31 +320,21 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({ open, settings, on
     }
   };
 
-  const importVpnConfig = async (file?: File) => {
-    if (!file) return;
-    setVpnBusy(true);
-    setVpnError('');
+  const openLantern = async () => {
+    setLanternBusy(true);
+    setLanternError('');
     try {
-      const status = await window.vyro.vpn.saveConfig(await file.text());
-      setVpnStatus(status);
+      const result = await window.vyro.vpn.openLantern();
+      setLanternResult(result);
+      if (!result.platformSupported) {
+        setLanternError('Open Lantern separately on this platform to manage its system VPN.');
+      } else if (!result.appInstalled) {
+        await window.vyro.system.openExternal?.(result.installUrl);
+      }
     } catch (error) {
-      setVpnError(error instanceof Error ? error.message : String(error));
+      setLanternError(error instanceof Error ? error.message : String(error));
     } finally {
-      setVpnBusy(false);
-      if (vpnFileInput.current) vpnFileInput.current.value = '';
-    }
-  };
-
-  const setVpnEnabled = async () => {
-    if (!vpnStatus) return;
-    setVpnBusy(true);
-    setVpnError('');
-    try {
-      setVpnStatus(await window.vyro.vpn.setEnabled(!vpnStatus.connected));
-    } catch (error) {
-      setVpnError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setVpnBusy(false);
+      setLanternBusy(false);
     }
   };
 
@@ -389,62 +365,47 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({ open, settings, on
         <div className="vx-panel rounded-lg p-3.5 flex flex-col gap-2.5">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <span className="text-[12.5px] font-medium text-zinc-100">WireGuard VPN</span>
-              <p className="vx-mono text-[10.5px] text-zinc-500">
-                {vpnStatus?.connected ? 'Connected system-wide' : vpnStatus?.configured ? 'Configuration ready' : 'No configuration imported'}
-              </p>
+              <span className="text-[12.5px] font-medium text-zinc-100">Lantern VPN</span>
+              <p className="vx-mono text-[10.5px] text-zinc-500">Companion app · system-wide tunnel</p>
             </div>
-            <span className={`vx-mono text-[10px] uppercase ${vpnStatus?.connected ? 'text-[#3ee6c1]' : 'text-zinc-500'}`}>
-              {vpnStatus?.connected ? 'Connected' : vpnStatus ? 'Disconnected' : 'Checking'}
+            <span className="vx-mono text-[10px] uppercase text-zinc-500">
+              {lanternResult?.launchRequested ? 'Launch requested' : 'Not connected'}
             </span>
           </div>
           <p className="text-[11px] leading-relaxed text-zinc-400">
-            Import a WireGuard .conf from your VPN provider. VYRO does not provide VPN servers or free bandwidth; the tunnel
-            affects device traffic, not only browser tabs.
+            Lantern Free has a daily data allowance. Unlimited bandwidth is paid Pro; self-hosting also costs for server
+            hosting and bandwidth. When Lantern is connected, it routes device traffic, not only browser tabs.
           </p>
-          <input
-            ref={vpnFileInput}
-            type="file"
-            accept=".conf,text/plain"
-            aria-label="Import WireGuard configuration"
-            className="hidden"
-            onChange={(event) => void importVpnConfig(event.target.files?.[0])}
-          />
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={() => vpnFileInput.current?.click()}
-              disabled={vpnBusy || !vpnStatus?.platformSupported || vpnStatus.connected}
-              className="vx-panel-2 rounded-md px-2.5 py-2 text-[11.5px] text-zinc-200 disabled:opacity-40"
-            >
-              Import .conf
-            </button>
-            <button
-              type="button"
-              onClick={() => void setVpnEnabled()}
-              disabled={
-                vpnBusy ||
-                !vpnStatus?.platformSupported ||
-                (!vpnStatus.connected && (!vpnStatus.configured || !vpnStatus.clientInstalled))
-              }
+              onClick={() => void openLantern()}
+              disabled={lanternBusy}
               className="vx-btn-primary rounded-md px-2.5 py-2 text-[11.5px] font-medium disabled:opacity-40"
             >
-              {vpnBusy ? 'Working...' : vpnStatus?.connected ? 'Disconnect' : 'Connect'}
+              {lanternBusy ? 'Opening...' : 'Open / Install Lantern'}
             </button>
-          </div>
-          {vpnStatus?.platformSupported && !vpnStatus.clientInstalled && (
             <button
               type="button"
-              onClick={() => void window.vyro.system.openExternal?.('https://www.wireguard.com/install/')}
-              className="text-left text-[11px] text-[#3ee6c1] hover:underline"
+              onClick={() => void window.vyro.system.openExternal?.('https://lantern.io/pricing')}
+              className="vx-panel-2 rounded-md px-2.5 py-2 text-[11.5px] text-zinc-200"
             >
-              Install WireGuard for Windows
+              Lantern plans
             </button>
-          )}
-          {vpnStatus?.message && <p className="text-[11px] text-zinc-400">{vpnStatus.message}</p>}
-          {vpnError && <p role="alert" className="text-[11px] text-red-300 break-words">{vpnError}</p>}
-          {vpnStatus?.platformSupported && vpnStatus.serviceInstalled && !vpnStatus.connected && (
-            <p className="text-[10.5px] text-amber-300">A stopped VYRO tunnel service is installed and will be replaced on connect.</p>
+          </div>
+          <p className="text-[10.5px] text-zinc-500">
+            VYRO cannot verify Lantern's connection status. Android permits one active VPN app at a time.
+          </p>
+          {lanternResult?.message && <p className="text-[11px] text-zinc-400">{lanternResult.message}</p>}
+          {lanternError && <p role="alert" className="text-[11px] text-red-300 break-words">{lanternError}</p>}
+          {!lanternResult?.appInstalled && (
+            <button
+              type="button"
+              onClick={() => void window.vyro.system.openExternal?.('https://lantern.io/download')}
+              className="text-left text-[11px] text-[var(--vyro-accent)] hover:underline"
+            >
+              Get Lantern from the official site
+            </button>
           )}
         </div>
 
@@ -456,7 +417,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({ open, settings, on
               type="checkbox"
               checked={settings.preserveYoutubeOnWipe}
               onChange={(e) => onUpdate({ preserveYoutubeOnWipe: e.target.checked })}
-              className="accent-[#3ee6c1] w-4 h-4 shrink-0"
+              className="accent-[var(--vyro-accent)] w-4 h-4 shrink-0"
             />
           </label>
           <label className="flex items-center justify-between text-[12.5px] text-zinc-200 cursor-pointer gap-3">
@@ -465,9 +426,21 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({ open, settings, on
               type="checkbox"
               checked={settings.backgroundAudioEnabled}
               onChange={(e) => onUpdate({ backgroundAudioEnabled: e.target.checked })}
-              className="accent-[#3ee6c1] w-4 h-4 shrink-0"
+              className="accent-[var(--vyro-accent)] w-4 h-4 shrink-0"
             />
           </label>
+          <label className="flex items-center justify-between text-[12.5px] text-zinc-200 cursor-pointer gap-3">
+            <span>Restore non-private tabs on startup</span>
+            <input
+              type="checkbox"
+              checked={settings.restoreSessionOnStartup}
+              onChange={(event) => onUpdate({ restoreSessionOnStartup: event.target.checked })}
+              className="accent-[var(--vyro-accent)] h-4 w-4 shrink-0"
+            />
+          </label>
+          <p className="text-[10.5px] text-zinc-500">
+            When enabled, non-private page URLs are saved locally so tabs can be restored.
+          </p>
         </div>
 
         <div className="vx-panel rounded-lg p-3.5 flex flex-col gap-2">
@@ -486,6 +459,61 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({ open, settings, on
               </button>
             ))}
           </div>
+        </div>
+
+        <div className="vx-panel rounded-lg p-3.5 flex flex-col gap-2.5">
+          <span className="vx-mono text-[10px] uppercase tracking-[0.12em] text-zinc-500">Appearance & Accessibility</span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12px] text-zinc-200">Accent color</span>
+            <div className="flex items-center gap-2">
+              {([
+                ['mint', '#3ee6c1', 'Mint'],
+                ['blue', '#60a5fa', 'Blue'],
+                ['violet', '#a78bfa', 'Violet'],
+                ['amber', '#fbbf24', 'Amber'],
+              ] as const).map(([preset, color, label]) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => onUpdate({ accentPreset: preset })}
+                  aria-label={`${label} accent`}
+                  aria-pressed={settings.accentPreset === preset}
+                  className={`h-6 w-6 rounded-full border-2 ${settings.accentPreset === preset ? 'border-white' : 'border-transparent'}`}
+                  style={{ backgroundColor: color }}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {(['comfortable', 'compact'] as const).map((density) => (
+              <button
+                key={density}
+                type="button"
+                onClick={() => onUpdate({ uiDensity: density })}
+                aria-pressed={settings.uiDensity === density}
+                className={`rounded-md py-1.5 text-[11.5px] capitalize ${
+                  settings.uiDensity === density ? 'vx-btn-primary' : 'vx-panel-2 text-zinc-400'
+                }`}
+              >
+                {density}
+              </button>
+            ))}
+          </div>
+          <label className="flex items-center justify-between gap-3 text-[12px] text-zinc-200">
+            <span>High-contrast surfaces</span>
+            <input
+              type="checkbox"
+              checked={settings.highContrast}
+              onChange={(event) => onUpdate({ highContrast: event.target.checked })}
+              className="accent-[var(--vyro-accent)] h-4 w-4"
+            />
+          </label>
+        </div>
+
+        <div className="vx-panel rounded-lg p-3.5 flex flex-col gap-1">
+          <span className="vx-mono text-[10px] uppercase tracking-[0.12em] text-zinc-500">Keyboard shortcuts</span>
+          <p className="text-[11px] text-zinc-400">Ctrl/⌘+L address bar · Ctrl/⌘+T new tab · Ctrl/⌘+W close tab</p>
+          <p className="text-[11px] text-zinc-400">Ctrl/⌘+Shift+T reopen closed tab · Ctrl/⌘+Shift+A tab switcher</p>
         </div>
 
         <div className="vx-panel rounded-lg p-3.5 flex flex-col gap-2.5">
@@ -513,7 +541,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({ open, settings, on
             <div className="vx-panel-2 rounded-md p-2.5 text-[11.5px] flex flex-col gap-1">
               <div className="flex justify-between">
                 <span className="text-zinc-100 font-medium vx-mono">{updateInfo.tagName}</span>
-                <span className={updateInfo.hasUpdate ? 'text-amber-300' : 'text-[#3ee6c1]'}>
+                <span className={updateInfo.hasUpdate ? 'text-amber-300' : 'text-[var(--vyro-accent)]'}>
                   {updateInfo.hasUpdate ? 'Update available' : 'Up to date'}
                 </span>
               </div>
@@ -643,7 +671,7 @@ export const AccountsSheet: React.FC<AccountsSheetProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="text-[13px] font-medium text-zinc-100">Google</span>
-              {auth.googleSignedIn && <CheckCircle2 className="w-3.5 h-3.5 text-[#3ee6c1]" />}
+              {auth.googleSignedIn && <CheckCircle2 className="w-3.5 h-3.5 text-[var(--vyro-accent)]" />}
             </div>
             <p className="vx-mono text-[10.5px] text-zinc-400 truncate">
               {auth.googleSignedIn ? 'Session active (YouTube / Google)' : 'Not signed in'}
@@ -677,7 +705,7 @@ export const AccountsSheet: React.FC<AccountsSheetProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="text-[13px] font-medium text-zinc-100">GitHub</span>
-              {auth.githubSignedIn && <CheckCircle2 className="w-3.5 h-3.5 text-[#3ee6c1]" />}
+              {auth.githubSignedIn && <CheckCircle2 className="w-3.5 h-3.5 text-[var(--vyro-accent)]" />}
             </div>
             <p className="vx-mono text-[10.5px] text-zinc-400 truncate">
               {auth.githubSignedIn ? `Signed in${auth.githubUser ? ` as @${auth.githubUser}` : ''}` : 'Not signed in'}

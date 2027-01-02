@@ -14,7 +14,7 @@ import type {
   VaultItem,
   VyroAPI,
   VyroSettings,
-  VpnStatus,
+  LanternLaunchResult,
   YouTubeMediaState,
 } from '../shared/types';
 import { computeTabGradient, extractDomain, getDefaultFilterLists, normalizeBrowserUrl } from '../engine/filterEngine';
@@ -60,10 +60,8 @@ interface NativeVyroWebViewPlugin {
   ) => Promise<{ remove: () => void }>;
 }
 
-interface NativeVyroVpnPlugin {
-  getStatus: () => Promise<VpnStatus>;
-  saveConfig: (options: { config: string }) => Promise<VpnStatus>;
-  setEnabled: (options: { enabled: boolean }) => Promise<VpnStatus>;
+interface NativeVyroLanternPlugin {
+  open: () => Promise<LanternLaunchResult>;
 }
 
 const VyroAudioNative = Capacitor.isNativePlatform()
@@ -73,10 +71,12 @@ const VyroAudioNative = Capacitor.isNativePlatform()
 const VyroWebViewNative = Capacitor.isNativePlatform()
   ? registerPlugin<NativeVyroWebViewPlugin>('VyroWebView')
   : null;
-const VyroVpnNative = Capacitor.isNativePlatform() ? registerPlugin<NativeVyroVpnPlugin>('VyroVpn') : null;
+const VyroLanternNative = Capacitor.isNativePlatform()
+  ? registerPlugin<NativeVyroLanternPlugin>('VyroLantern')
+  : null;
 
 const STORAGE_KEY = 'vyro_browser_local_state_v1';
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.7.0';
 
 interface LocalState {
   tabs: TabItem[];
@@ -111,6 +111,7 @@ function defaultLocalState(): LocalState {
     blockedCount: 0,
     lastActiveAt: Date.now(),
     gradient: computeTabGradient('vyro://home'),
+    workspaceId: 'personal',
     previewSummary: 'iOS Liquid Glass Workspace',
   };
   return {
@@ -173,6 +174,15 @@ function defaultLocalState(): LocalState {
       onboardingComplete: true,
       showFloatingHeadphones: true,
       showFloatingTabBubble: false,
+      accentPreset: 'mint',
+      uiDensity: 'comfortable',
+      highContrast: false,
+      restoreSessionOnStartup: false,
+      workspaces: [
+        { id: 'personal', name: 'Personal' },
+        { id: 'work', name: 'Work' },
+      ],
+      activeWorkspaceId: 'personal',
     },
     vaultHash: '',
     vaultSalt: '',
@@ -203,13 +213,12 @@ export function createBrowserFallbackBridge(): VyroAPI {
   let vaultUnlocked = false;
   const stateListeners = new Set<(payload: { tabs: TabItem[]; activeTabId: string | null }) => void>();
   const mediaListeners = new Set<(media: YouTubeMediaState) => void>();
-  const unsupportedVpnStatus: VpnStatus = {
+  const unsupportedLanternResult: LanternLaunchResult = {
     platformSupported: false,
-    configured: false,
-    connected: false,
-    clientInstalled: false,
-    serviceInstalled: false,
-    message: 'WireGuard VPN is available in the Windows desktop app and Android APK.',
+    appInstalled: false,
+    launchRequested: false,
+    installUrl: 'https://lantern.io/download',
+    message: 'Install and open the official Lantern app to manage its system VPN.',
   };
 
   const persist = () => {
@@ -255,15 +264,8 @@ export function createBrowserFallbackBridge(): VyroAPI {
 
   return {
     vpn: {
-      getStatus: async () => (VyroVpnNative ? VyroVpnNative.getStatus() : unsupportedVpnStatus),
-      saveConfig: async (config) => {
-        if (!VyroVpnNative) throw new Error(unsupportedVpnStatus.message);
-        return VyroVpnNative.saveConfig({ config });
-      },
-      setEnabled: async (enabled) => {
-        if (!VyroVpnNative) throw new Error(unsupportedVpnStatus.message);
-        return VyroVpnNative.setEnabled({ enabled });
-      },
+      openLantern: async () =>
+        VyroLanternNative ? VyroLanternNative.open() : unsupportedLanternResult,
     },
     tabs: {
       list: async () => [...state.tabs],
@@ -284,6 +286,7 @@ export function createBrowserFallbackBridge(): VyroAPI {
           blockedCount: 0,
           lastActiveAt: Date.now(),
           gradient: computeTabGradient(url),
+          workspaceId: state.settings.activeWorkspaceId,
           previewSummary: url === 'vyro://home' ? 'iOS Liquid Glass Workspace' : extractDomain(url),
         };
         state.tabs = [...state.tabs, tab];
@@ -346,6 +349,13 @@ export function createBrowserFallbackBridge(): VyroAPI {
           VyroWebViewNative?.switchTab({ tabId: target.url.startsWith('vyro://') ? '' : target.id }).catch(() => {});
           emitState();
         }
+        return target;
+      },
+      setWorkspace: async (tabId, workspaceId) => {
+        const target = state.tabs.find((t) => t.id === tabId);
+        if (!target || !state.settings.workspaces.some((workspace) => workspace.id === workspaceId)) return null;
+        target.workspaceId = workspaceId;
+        emitState();
         return target;
       },
       restoreClosed: async () => {
@@ -614,12 +624,18 @@ export function createBrowserFallbackBridge(): VyroAPI {
         persist();
         return dl;
       },
+      pause: async () => false,
+      resume: async () => false,
+      cancel: async () => false,
+      showInFolder: async () => false,
       remove: async (id) => {
         state.downloads = state.downloads.filter((d) => d.id !== id);
         persist();
       },
       clear: async () => {
-        state.downloads = [];
+        state.downloads = state.downloads.filter((download) =>
+          download.state === 'progressing' || download.state === 'paused',
+        );
         persist();
       },
     },

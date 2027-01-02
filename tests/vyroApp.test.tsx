@@ -73,4 +73,36 @@ describe('VYRO App Integration, Bridge, Tabs, Back Handler & Layout', () => {
     fireEvent.click(screen.getByLabelText('Minimize bar to full-screen'));
     expect(screen.getByLabelText('Expand browser bar')).toBeInTheDocument();
   });
+
+  it('searches tabs and switches between workspaces', async () => {
+    render(<App />);
+    await screen.findAllByText('VYRO');
+
+    fireEvent.click(screen.getByLabelText('Open Tab Switcher'));
+    const search = screen.getByLabelText('Search tabs');
+    fireEvent.change(search, { target: { value: 'no-such-tab' } });
+    expect(screen.getByText('No matching tabs in this workspace.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Work' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Work' })).toHaveAttribute('aria-pressed', 'true');
+    });
+    expect(screen.getByLabelText('Search tabs')).toBeInTheDocument();
+  });
+
+  it('applies the selected accent and discloses Lantern companion limits', async () => {
+    render(<App />);
+    await screen.findAllByText('VYRO');
+    fireEvent.click(screen.getByLabelText('Open Menu'));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(await screen.findByText('Lantern VPN')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Blue accent'));
+    await waitFor(() => {
+      expect(document.querySelector('.vyro-root')?.getAttribute('style')).toContain('#60a5fa');
+    });
+    expect(screen.getByText(/daily data allowance/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open / Install Lantern' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Open Lantern separately');
+  });
 });

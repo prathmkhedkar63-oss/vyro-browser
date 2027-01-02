@@ -3,9 +3,7 @@ import type { TabItem, VyroAPI, YouTubeMediaState } from '../src/shared/types';
 
 const vyroApi: VyroAPI = {
   vpn: {
-    getStatus: () => ipcRenderer.invoke('vyro:vpn:getStatus'),
-    saveConfig: (config) => ipcRenderer.invoke('vyro:vpn:saveConfig', config),
-    setEnabled: (enabled) => ipcRenderer.invoke('vyro:vpn:setEnabled', enabled),
+    openLantern: () => ipcRenderer.invoke('vyro:vpn:openLantern'),
   },
   tabs: {
     list: () => ipcRenderer.invoke('vyro:tabs:list'),
@@ -13,6 +11,7 @@ const vyroApi: VyroAPI = {
     create: (options) => ipcRenderer.invoke('vyro:tabs:create', options),
     close: (tabId) => ipcRenderer.invoke('vyro:tabs:close', tabId),
     switch: (tabId) => ipcRenderer.invoke('vyro:tabs:switch', tabId),
+    setWorkspace: (tabId, workspaceId) => ipcRenderer.invoke('vyro:tabs:setWorkspace', tabId, workspaceId),
     restoreClosed: () => ipcRenderer.invoke('vyro:tabs:restoreClosed'),
     reload: (tabId) => ipcRenderer.invoke('vyro:tabs:reload', tabId),
     stop: (tabId) => ipcRenderer.invoke('vyro:tabs:stop', tabId),
@@ -58,6 +57,10 @@ const vyroApi: VyroAPI = {
   downloads: {
     list: () => ipcRenderer.invoke('vyro:downloads:list'),
     add: (item) => ipcRenderer.invoke('vyro:downloads:add', item),
+    pause: (id) => ipcRenderer.invoke('vyro:downloads:pause', id),
+    resume: (id) => ipcRenderer.invoke('vyro:downloads:resume', id),
+    cancel: (id) => ipcRenderer.invoke('vyro:downloads:cancel', id),
+    showInFolder: (id) => ipcRenderer.invoke('vyro:downloads:showInFolder', id),
     remove: (id) => ipcRenderer.invoke('vyro:downloads:remove', id),
     clear: () => ipcRenderer.invoke('vyro:downloads:clear'),
   },

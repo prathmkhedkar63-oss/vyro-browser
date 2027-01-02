@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Activity,
   Bell,
@@ -137,7 +137,7 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
                       onClick={() => onToggleGlobal(!stats.globalShieldsEnabled)}
                       className={`px-2.5 py-0.5 rounded-md border vx-mono text-[10.5px] font-medium ${
                         stats.globalShieldsEnabled
-                          ? 'bg-[#3ee6c1]/10 border-[#3ee6c1]/35 text-[#3ee6c1]'
+                          ? 'bg-[var(--vyro-accent)]/10 border-[var(--vyro-accent)]/35 text-[var(--vyro-accent)]'
                           : 'bg-amber-500/10 border-amber-400/35 text-amber-300'
                       }`}
                     >
@@ -177,7 +177,7 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
                     className={`px-2.5 py-1 rounded-md border vx-mono text-[10.5px] ${
                       sitePaused
                         ? 'bg-amber-500/10 border-amber-400/35 text-amber-300'
-                        : 'bg-[#18181b] border-white/15 text-[#3ee6c1]'
+                        : 'bg-[#18181b] border-white/15 text-[var(--vyro-accent)]'
                     }`}
                   >
                     {sitePaused ? 'Paused' : 'Protected'}
@@ -189,7 +189,7 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
             <div className="vx-panel rounded-lg p-3.5 flex flex-col gap-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-[12.5px] font-medium text-zinc-100 flex items-center gap-1.5">
-                  <Activity className="w-3.5 h-3.5 text-[#3ee6c1]" />
+                  <Activity className="w-3.5 h-3.5 text-[var(--vyro-accent)]" />
                   <span>YouTube Shield Diagnostics</span>
                 </span>
                 <button
@@ -213,7 +213,7 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
                 </div>
                 <div className="vx-panel-2 rounded-md p-2">
                   <span className="text-zinc-500 block text-[10px]">MEDIA</span>
-                  <span className={diagnostics?.googleVideoMediaAllowed === false ? 'text-amber-300' : 'text-[#3ee6c1]'}>
+                  <span className={diagnostics?.googleVideoMediaAllowed === false ? 'text-amber-300' : 'text-[var(--vyro-accent)]'}>
                     {diagnostics?.googleVideoMediaAllowed === false ? 'Check Rules' : 'Allowed'}
                   </span>
                 </div>
@@ -235,7 +235,7 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
                 {stats.filterLists.map((list) => (
                   <div key={list.id} className="flex items-center justify-between text-[11px] vx-mono">
                     <span className="text-zinc-300 flex items-center gap-1.5 truncate">
-                      <CheckCircle2 className="w-3 h-3 text-[#3ee6c1] shrink-0" />
+                      <CheckCircle2 className="w-3 h-3 text-[var(--vyro-accent)] shrink-0" />
                       <span className="truncate">{list.name}</span>
                     </span>
                     <span className="text-zinc-500 shrink-0">{list.ruleCount.toLocaleString()}</span>
@@ -288,7 +288,7 @@ export const PrivacyCenter: React.FC<PrivacyCenterProps> = ({
                   <h3 className="vx-mono text-[13px] font-medium text-zinc-100 truncate">{currentDomain}</h3>
                 </div>
               </div>
-              <span className="px-2 py-0.5 rounded-md bg-[#18181b] border border-white/10 vx-mono text-[10.5px] text-[#3ee6c1] flex items-center gap-1 shrink-0">
+              <span className="px-2 py-0.5 rounded-md bg-[#18181b] border border-white/10 vx-mono text-[10.5px] text-[var(--vyro-accent)] flex items-center gap-1 shrink-0">
                 {currentDomain === 'vyro.local' || stats.globalShieldsEnabled ? (
                   <ShieldCheck className="w-3 h-3" />
                 ) : (

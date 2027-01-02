@@ -9,6 +9,7 @@ import type {
   PrivacyStats,
   ShortcutItem,
   SitePermissions,
+  TabItem,
   VaultItem,
   VyroSettings,
 } from '../src/shared/types';
@@ -26,6 +27,8 @@ export interface PersistedStoreData {
   vaultSalt: string;
   vaultItems: VaultItem[];
   docs: PdfDocRecord[];
+  savedSession: TabItem[];
+  savedActiveTabUrl: string;
 }
 
 export function createDefaultStoreData(): PersistedStoreData {
@@ -43,6 +46,15 @@ export function createDefaultStoreData(): PersistedStoreData {
       onboardingComplete: false,
       showFloatingHeadphones: true,
       showFloatingTabBubble: false,
+      accentPreset: 'mint',
+      uiDensity: 'comfortable',
+      highContrast: false,
+      restoreSessionOnStartup: false,
+      workspaces: [
+        { id: 'personal', name: 'Personal' },
+        { id: 'work', name: 'Work' },
+      ],
+      activeWorkspaceId: 'personal',
     },
     privacy: {
       globalShieldsEnabled: true,
@@ -77,6 +89,8 @@ export function createDefaultStoreData(): PersistedStoreData {
     vaultSalt: '',
     vaultItems: [],
     docs: [],
+    savedSession: [],
+    savedActiveTabUrl: '',
   };
 }
 

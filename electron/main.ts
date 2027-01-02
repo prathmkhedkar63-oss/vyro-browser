@@ -1,5 +1,5 @@
 import { app, BrowserWindow, ipcMain, session, shell, WebContentsView } from 'electron';
-import { exec, execFile } from 'node:child_process';
+import { exec } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,7 +30,6 @@ import { buildYouTubeShieldScript, createInitialYouTubeMediaState, mergeRelatedT
 import { buildStreamAdShieldScript } from '../src/engine/streamAdShield';
 import { checkGitHubLatestRelease } from '../src/engine/updater';
 import { hashPasscode } from '../src/engine/vaultCrypto';
-import { validateWireGuardConfig } from '../src/engine/wireGuardConfig';
 import { VyroDiskStore } from './store';
 import { getAgentStatus, setAgentPaused, startAgentServer, stopAgentServer } from './agentServer';
 import { buildActScript, buildExtractScript, buildObserveScript } from './pageAgent';
@@ -44,7 +43,6 @@ import {
 } from './ipcValidation';
 
 const execAsync = promisify(exec);
-const execFileAsync = promisify(execFile);
 const isMobilePreview = process.argv.includes('--mobile-preview');
 let measuredTopInset = isMobilePreview ? 132 : 96;
 let measuredBottomInset = isMobilePreview ? 74 : 74;
@@ -59,6 +57,10 @@ let mediaState: YouTubeMediaState = createInitialYouTubeMediaState();
 let vaultUnlocked = false;
 let lastAdSkipLatencyMs = 8;
 let overlaysOpen = false;
+let downloadSequence = 0;
+const activeDownloadItems = new Map<string, Electron.DownloadItem>();
+const trackedDownloadSessions = new Set<Electron.Session>();
+const reservedDownloadPaths = new Set<string>();
 
 const tabViews = new Map<string, WebContentsView>();
 const siteBlockedMap = new Map<string, number>();
@@ -96,6 +98,7 @@ function createTabRecord(url = 'vyro://home', isPrivate = false): TabItem {
     blockedCount: 0,
     lastActiveAt: Date.now(),
     gradient: computeTabGradient(normalized),
+    workspaceId: store.data.settings.activeWorkspaceId,
     previewSummary: normalized === 'vyro://home' ? 'iOS Liquid Glass Workspace' : 'Protected VYRO Session',
   };
 }
@@ -163,6 +166,24 @@ function layoutActiveViews(): void {
 }
 
 function broadcastState(): void {
+  if (store?.data.settings.restoreSessionOnStartup) {
+    const restorableTabs = tabs.filter((tab) => {
+      if (tab.isPrivate) return false;
+      if (tab.url === 'vyro://home') return true;
+      try {
+        const url = new URL(tab.url);
+        return (url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password;
+      } catch {
+        return false;
+      }
+    }).slice(-40);
+    store.data.savedSession = restorableTabs.map((tab) => ({ ...tab, isLoading: false, loadProgress: 0 }));
+    const activeTab = tabs.find((tab) => tab.id === activeTabId);
+    store.data.savedActiveTabUrl = activeTab && !activeTab.isPrivate && restorableTabs.some((tab) => tab.url === activeTab.url)
+      ? activeTab.url
+      : restorableTabs[0]?.url ?? '';
+    store.save();
+  }
   if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.webContents.send('vyro:state-sync', { tabs, activeTabId });
   const activeTab = tabs.find((t) => t.id === activeTabId);
@@ -182,13 +203,76 @@ function broadcastMedia(): void {
   mainWindow.webContents.send('vyro:media-sync', mediaState);
 }
 
+function trackDownloads(downloadSession: Electron.Session, isPrivate: boolean): void {
+  if (trackedDownloadSessions.has(downloadSession)) return;
+  trackedDownloadSessions.add(downloadSession);
+  downloadSession.on('will-download', (_event, item) => {
+    if (isPrivate) return;
+
+    const suggestedName = Array.from(path.basename(item.getFilename()), (character) =>
+      character.charCodeAt(0) < 32 || '<>:"/\\|?*'.includes(character) ? '_' : character,
+    ).join('').trim() || 'download';
+    const downloadsDir = app.getPath('downloads');
+    const extension = path.extname(suggestedName);
+    const baseName = extension ? suggestedName.slice(0, -extension.length) : suggestedName;
+    let savePath = path.join(downloadsDir, suggestedName);
+    let suffix = 1;
+    while (fs.existsSync(savePath) || reservedDownloadPaths.has(savePath)) {
+      savePath = path.join(downloadsDir, `${baseName} (${suffix})${extension}`);
+      suffix += 1;
+    }
+    reservedDownloadPaths.add(savePath);
+    item.setSavePath(savePath);
+
+    const id = `dl-${Date.now()}-${++downloadSequence}`;
+    const download: DownloadItem = {
+      id,
+      filename: path.basename(savePath),
+      url: item.getURL(),
+      sizeBytes: item.getTotalBytes(),
+      receivedBytes: item.getReceivedBytes(),
+      progress: 0,
+      state: 'progressing',
+      path: savePath,
+      startedAt: Date.now(),
+    };
+    activeDownloadItems.set(id, item);
+    store.data.downloads.unshift(download);
+    store.save();
+
+    const updateDownload = (state: DownloadItem['state']) => {
+      const current = store.data.downloads.find((entry) => entry.id === id);
+      if (!current) return;
+      current.sizeBytes = item.getTotalBytes();
+      current.receivedBytes = item.getReceivedBytes();
+      current.progress = current.sizeBytes > 0
+        ? Math.min(100, Math.round((current.receivedBytes / current.sizeBytes) * 100))
+        : 0;
+      current.state = state;
+      current.path = item.getSavePath() || savePath;
+      store.save();
+    };
+
+    item.on('updated', (_updateEvent, state) => {
+      updateDownload(state === 'interrupted' ? 'failed' : item.isPaused() ? 'paused' : 'progressing');
+    });
+    item.once('done', (_doneEvent, state) => {
+      activeDownloadItems.delete(id);
+      reservedDownloadPaths.delete(savePath);
+      updateDownload(state === 'completed' ? 'completed' : state === 'cancelled' ? 'cancelled' : 'failed');
+    });
+  });
+}
+
 function ensureTabWebView(tab: TabItem): WebContentsView {
   const existing = tabViews.get(tab.id);
   if (existing) return existing;
 
+  const partition = getPartition(tab.isPrivate);
+  trackDownloads(session.fromPartition(partition), tab.isPrivate);
   const view = new WebContentsView({
     webPreferences: {
-      partition: getPartition(tab.isPrivate),
+      partition,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -318,6 +402,7 @@ function ensureTabWebView(tab: TabItem): WebContentsView {
     const k = input.key.toLowerCase();
     if (mod && !input.shift && k === 't') { event.preventDefault(); sendChrome('newTab'); return; }
     if (mod && input.shift && k === 't') { event.preventDefault(); sendChrome('reopenTab'); return; }
+    if (mod && input.shift && k === 'a') { event.preventDefault(); sendChrome('tabs'); return; }
     if (mod && k === 'w') { event.preventDefault(); sendChrome('closeTab'); return; }
     if ((mod && k === 'l') || (input.alt && k === 'd')) { event.preventDefault(); sendChrome('omnibox'); return; }
     if ((mod && k === 'r') || input.key === 'F5') { event.preventDefault(); wc.reload(); return; }
@@ -551,7 +636,19 @@ function registerIpcHandlers(): void {
     if (!target) return null;
     activeTabId = target.id;
     target.lastActiveAt = Date.now();
+    if (!target.url.startsWith('vyro://')) {
+      const view = ensureTabWebView(target);
+      if (!view.webContents.getURL()) view.webContents.loadURL(target.url).catch(() => {});
+    }
     layoutActiveViews();
+    broadcastState();
+    return target;
+  });
+
+  handle('vyro:tabs:setWorkspace', (_e, tabId: string, workspaceId: string) => {
+    const target = tabs.find((t) => t.id === tabId);
+    if (!target || !store.data.settings.workspaces.some((workspace) => workspace.id === workspaceId)) return null;
+    target.workspaceId = workspaceId;
     broadcastState();
     return target;
   });
@@ -726,111 +823,30 @@ function registerIpcHandlers(): void {
   handle('vyro:tabs:getMediaState', () => mediaState);
   handle('vyro:tabs:getRelatedMedia', () => mediaState.queue);
 
-  const vpnConfigPath = path.join(app.getPath('userData'), 'wireguard', 'vyro.conf');
-  const vpnServiceName = 'WireGuardTunnel$vyro';
-  const powershellLiteral = (value: string) => `'${value.replace(/'/g, "''")}'`;
-  const windowsArgument = (value: string) => `"${value.replace(/"/g, '""')}"`;
-
-  const findWireGuardExecutable = (): string | null => {
-    if (process.platform !== 'win32') return null;
-    const candidates = [
-      process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'WireGuard', 'wireguard.exe'),
-      process.env['ProgramFiles(x86)'] && path.join(process.env['ProgramFiles(x86)'], 'WireGuard', 'wireguard.exe'),
-    ].filter((candidate): candidate is string => Boolean(candidate));
-    return candidates.find((candidate) => fs.existsSync(candidate)) ?? null;
-  };
-
-  const getVpnServiceState = async (): Promise<'running' | 'stopped' | 'missing'> => {
-    const script = `$service = Get-Service -Name ${powershellLiteral(vpnServiceName)} -ErrorAction SilentlyContinue; if ($null -eq $service) { 'Missing' } else { $service.Status.ToString() }`;
-    const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-      windowsHide: true,
-      timeout: 10000,
-    });
-    const state = stdout.trim().toLowerCase();
-    if (state === 'running') return 'running';
-    if (state === 'stopped') return 'stopped';
-    if (state === 'missing' || !state) return 'missing';
-    throw new Error(`Unexpected WireGuard service state: ${state}`);
-  };
-
-  const runElevatedWireGuard = async (executable: string, args: string[]): Promise<void> => {
-    const argumentLine = args.map(windowsArgument).join(' ');
-    const script = `$ErrorActionPreference = 'Stop'; $process = Start-Process -FilePath ${powershellLiteral(executable)} -ArgumentList ${powershellLiteral(argumentLine)} -Verb RunAs -Wait -PassThru; exit $process.ExitCode`;
-    const encodedScript = Buffer.from(script, 'utf16le').toString('base64');
-    await execFileAsync(
-      'powershell.exe',
-      ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encodedScript],
-      { windowsHide: true, timeout: 60000 },
-    );
-  };
-
-  const getVpnStatus = async () => {
+  handle('vyro:vpn:openLantern', async () => {
+    const installUrl = 'https://lantern.io/download';
     if (process.platform !== 'win32') {
       return {
         platformSupported: false,
-        configured: false,
-        connected: false,
-        clientInstalled: false,
-        serviceInstalled: false,
-        message: 'WireGuard VPN is supported in the Windows desktop app and Android APK.',
+        appInstalled: false,
+        launchRequested: false,
+        installUrl,
+        message: 'Use the Lantern app for this platform to manage its system VPN.',
       };
     }
 
-    const serviceState = await getVpnServiceState();
-    const clientInstalled = Boolean(findWireGuardExecutable());
-    return {
-      platformSupported: true,
-      configured: fs.existsSync(vpnConfigPath),
-      connected: serviceState === 'running',
-      clientInstalled,
-      serviceInstalled: serviceState !== 'missing',
-      message: clientInstalled ? undefined : 'Install the official WireGuard for Windows app to connect.',
-    };
-  };
-
-  handle('vyro:vpn:getStatus', getVpnStatus);
-
-  handle('vyro:vpn:saveConfig', async (_e, config: string) => {
-    if (typeof config !== 'string') throw new Error('WireGuard configuration must be text.');
-    validateWireGuardConfig(config);
-    if (process.platform !== 'win32') throw new Error('WireGuard config import is unavailable on this desktop platform.');
-    const serviceState = await getVpnServiceState();
-    if (serviceState === 'running') throw new Error('Disconnect the VPN before replacing its configuration.');
-
-    const executable = findWireGuardExecutable();
-    if (serviceState === 'stopped') {
-      if (!executable) throw new Error('Install WireGuard for Windows before replacing the saved tunnel.');
-      await runElevatedWireGuard(executable, ['/uninstalltunnelservice', 'vyro']);
+    try {
+      await shell.openExternal('lantern://');
+      return { platformSupported: true, appInstalled: true, launchRequested: true, installUrl };
+    } catch (error) {
+      return {
+        platformSupported: true,
+        appInstalled: false,
+        launchRequested: false,
+        installUrl,
+        message: error instanceof Error ? error.message : String(error),
+      };
     }
-
-    fs.mkdirSync(path.dirname(vpnConfigPath), { recursive: true });
-    fs.writeFileSync(vpnConfigPath, config, { encoding: 'utf8', mode: 0o600 });
-    return getVpnStatus();
-  });
-
-  handle('vyro:vpn:setEnabled', async (_e, enabled: boolean) => {
-    if (typeof enabled !== 'boolean') throw new Error('VPN enabled must be true or false.');
-    if (process.platform !== 'win32') throw new Error('WireGuard VPN is not supported on this desktop platform.');
-
-    const executable = findWireGuardExecutable();
-    if (!executable) throw new Error('Install the official WireGuard for Windows app to connect.');
-    const serviceState = await getVpnServiceState();
-    if (enabled) {
-      if (!fs.existsSync(vpnConfigPath)) throw new Error('Import a WireGuard .conf supplied by your VPN provider first.');
-      if (serviceState === 'running') return getVpnStatus();
-      if (serviceState === 'stopped') {
-        await runElevatedWireGuard(executable, ['/uninstalltunnelservice', 'vyro']);
-      }
-      await runElevatedWireGuard(executable, ['/installtunnelservice', vpnConfigPath]);
-      const status = await getVpnStatus();
-      if (!status.connected) throw new Error('WireGuard did not start the tunnel. Check the imported config and try again.');
-      return status;
-    }
-
-    if (serviceState !== 'missing') {
-      await runElevatedWireGuard(executable, ['/uninstalltunnelservice', 'vyro']);
-    }
-    return getVpnStatus();
   });
 
   handle('vyro:tabs:saveAsPdf', async (_e, tabId?: string) => {
@@ -873,6 +889,15 @@ function registerIpcHandlers(): void {
   });
 
   handle('vyro:tabs:setSplitView', (_e, nextSplit: [string, string] | null) => {
+    if (nextSplit) {
+      if (nextSplit[0] === nextSplit[1]) throw new Error('Choose two different tabs for split view.');
+      for (const id of nextSplit) {
+        const tab = tabs.find((entry) => entry.id === id);
+        if (!tab || tab.url.startsWith('vyro://')) throw new Error('Split view requires two open web pages.');
+        const view = ensureTabWebView(tab);
+        if (!view.webContents.getURL()) view.webContents.loadURL(tab.url).catch(() => {});
+      }
+    }
     splitTabIds = nextSplit;
     layoutActiveViews();
   });
@@ -1151,12 +1176,46 @@ function registerIpcHandlers(): void {
     return entry;
   });
   handle('vyro:downloads:remove', (_e, id: string) => {
+    if (activeDownloadItems.has(id)) throw new Error('Cancel the download before removing it from history.');
     store.data.downloads = store.data.downloads.filter((d) => d.id !== id);
     store.save();
   });
   handle('vyro:downloads:clear', () => {
-    store.data.downloads = [];
+    store.data.downloads = store.data.downloads.filter((download) =>
+      download.state === 'progressing' || download.state === 'paused',
+    );
     store.save();
+  });
+  handle('vyro:downloads:pause', (_e, id: string) => {
+    const item = activeDownloadItems.get(id);
+    if (!item || item.isPaused()) return false;
+    item.pause();
+    return true;
+  });
+  handle('vyro:downloads:resume', (_e, id: string) => {
+    const item = activeDownloadItems.get(id);
+    if (!item || !item.isPaused()) return false;
+    item.resume();
+    return true;
+  });
+  handle('vyro:downloads:cancel', (_e, id: string) => {
+    const item = activeDownloadItems.get(id);
+    if (!item) return false;
+    item.cancel();
+    return true;
+  });
+  handle('vyro:downloads:showInFolder', (_e, id: string) => {
+    const download = store.data.downloads.find((entry) => entry.id === id);
+    if (!download?.path || download.state !== 'completed') return false;
+    const downloadsDir = path.resolve(app.getPath('downloads'));
+    const filePath = path.resolve(download.path);
+    const relativePath = path.relative(downloadsDir, filePath);
+    if (!relativePath || relativePath.startsWith('..') || path.isAbsolute(relativePath)) {
+      throw new Error('Download path is outside the Downloads folder.');
+    }
+    if (!fs.existsSync(filePath)) throw new Error('Downloaded file no longer exists.');
+    shell.showItemInFolder(filePath);
+    return true;
   });
 
   handle('vyro:shortcuts:list', () => store.data.shortcuts);
@@ -1174,11 +1233,16 @@ function registerIpcHandlers(): void {
   handle('vyro:settings:get', () => store.data.settings);
   handle('vyro:settings:update', (_e, patch: Partial<VyroSettings>) => {
     store.data.settings = { ...store.data.settings, ...patch };
+    if (patch.restoreSessionOnStartup === false) {
+      store.data.savedSession = [];
+      store.data.savedActiveTabUrl = '';
+    }
     if (patch.doHProvider) {
       store.data.privacy.dohProvider = patch.doHProvider;
       applyDohConfig(patch.doHProvider);
     }
     store.save();
+    if (patch.restoreSessionOnStartup === true) broadcastState();
     return store.data.settings;
   });
 
@@ -1657,6 +1721,14 @@ if (!gotSingleInstanceLock) {
 app.whenReady().then(() => {
   if (!gotSingleInstanceLock) return;
   store = new VyroDiskStore(app.getPath('userData'));
+  let recoveredDownload = false;
+  for (const download of store.data.downloads) {
+    if (download.state === 'progressing' || download.state === 'paused') {
+      download.state = 'failed';
+      recoveredDownload = true;
+    }
+  }
+  if (recoveredDownload) store.save();
   applyDohConfig(store.data.settings.doHProvider);
   attachNetworkFilter('persist:vyro');
   attachNetworkFilter('vyro-private-ephemeral');
@@ -1674,12 +1746,40 @@ app.whenReady().then(() => {
     }
   }
 
-  const initialTab = createTabRecord('vyro://home', false);
-  tabs = [initialTab];
-  activeTabId = initialTab.id;
+  const savedSession = store.data.settings.restoreSessionOnStartup
+    ? store.data.savedSession.filter((tab) => !tab.isPrivate && (
+      tab.url === 'vyro://home' ||
+      (() => {
+        try {
+          const url = new URL(tab.url);
+          return (url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password;
+        } catch {
+          return false;
+        }
+      })()
+    )).slice(-40)
+    : [];
+  tabs = savedSession.map((saved) => {
+    const restored = createTabRecord(saved.url, false);
+    restored.title = saved.title;
+    restored.isDesktopMode = saved.isDesktopMode;
+    restored.workspaceId = store.data.settings.workspaces.some((workspace) => workspace.id === saved.workspaceId)
+      ? saved.workspaceId
+      : store.data.settings.activeWorkspaceId;
+    return restored;
+  });
+  if (tabs.length === 0) tabs = [createTabRecord('vyro://home', false)];
+  const selectedStartupTab = tabs.find((tab) => tab.url === store.data.savedActiveTabUrl) ?? tabs[0];
+  activeTabId = selectedStartupTab.id;
+  if (selectedStartupTab.workspaceId) store.data.settings.activeWorkspaceId = selectedStartupTab.workspaceId;
 
   registerIpcHandlers();
   createWindow();
+  if (!selectedStartupTab.url.startsWith('vyro://')) {
+    const startupView = ensureTabWebView(selectedStartupTab);
+    startupView.webContents.loadURL(selectedStartupTab.url).catch(() => {});
+    layoutActiveViews();
+  }
 
   const waitForViewLoad = (wc: Electron.WebContents, timeoutMs = 8_000) =>
     new Promise<void>((resolve) => {

@@ -51,7 +51,7 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
     ? 'text-zinc-400 border-white/10'
     : agentStatus.paused
       ? 'text-amber-300 border-amber-400/35'
-      : 'text-[#3ee6c1] border-[#3ee6c1]/35';
+      : 'text-[var(--vyro-accent)] border-[var(--vyro-accent)]/35';
 
   const handleRun = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,7 +85,7 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
       >
         <div className="flex items-center justify-between pb-2 border-b border-white/10">
           <div className="flex items-center gap-2">
-            <Bot className="w-4 h-4 text-[#3ee6c1]" />
+            <Bot className="w-4 h-4 text-[var(--vyro-accent)]" />
             <span className="vx-mono text-[12px] font-semibold tracking-[0.12em] text-zinc-100 uppercase">
               HELIOS-WEB Agent
             </span>
@@ -110,7 +110,7 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
           <div className="vx-panel-2 rounded-lg p-2.5">
             <span className="text-zinc-500 block text-[10px]">ENGINE</span>
             <span className="text-zinc-100 font-medium flex items-center gap-1 mt-0.5">
-              <Zap className="w-3 h-3 text-[#3ee6c1]" />
+              <Zap className="w-3 h-3 text-[var(--vyro-accent)]" />
               {isElectron ? 'HELIOS-WEB' : 'WEBVIEW'}
             </span>
           </div>
@@ -129,7 +129,7 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
             onClick={onTogglePause}
             className="vx-panel-2 hover:border-white/25 rounded-lg py-2 px-2 text-[11px] font-medium text-zinc-100 flex items-center justify-center gap-1.5"
           >
-            {agentStatus.paused ? <Play className="w-3.5 h-3.5 text-[#3ee6c1]" /> : <Pause className="w-3.5 h-3.5 text-amber-300" />}
+            {agentStatus.paused ? <Play className="w-3.5 h-3.5 text-[var(--vyro-accent)]" /> : <Pause className="w-3.5 h-3.5 text-amber-300" />}
             <span>{agentStatus.paused ? 'Resume' : 'Pause'}</span>
           </button>
           <button
@@ -137,7 +137,7 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
             onClick={onExportMarkdown}
             className="vx-panel-2 hover:border-white/25 rounded-lg py-2 px-2 text-[11px] font-medium text-zinc-100 flex items-center justify-center gap-1.5"
           >
-            <FileText className="w-3.5 h-3.5 text-[#3ee6c1]" />
+            <FileText className="w-3.5 h-3.5 text-[var(--vyro-accent)]" />
             <span>Copy MD</span>
           </button>
           <button
@@ -145,7 +145,7 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
             onClick={() => copyText(MCP_SNIPPET, 'mcp')}
             className="vx-panel-2 hover:border-white/25 rounded-lg py-2 px-2 text-[11px] font-medium text-zinc-100 flex items-center justify-center gap-1.5"
           >
-            {copiedMode === 'mcp' ? <Check className="w-3.5 h-3.5 text-[#3ee6c1]" /> : <Copy className="w-3.5 h-3.5 text-zinc-400" />}
+            {copiedMode === 'mcp' ? <Check className="w-3.5 h-3.5 text-[var(--vyro-accent)]" /> : <Copy className="w-3.5 h-3.5 text-zinc-400" />}
             <span>{copiedMode === 'mcp' ? 'Copied' : 'MCP'}</span>
           </button>
           <button
@@ -153,14 +153,14 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
             onClick={() => copyText(AI_PROMPT_SNIPPET, 'prompt')}
             className="vx-panel-2 hover:border-white/25 rounded-lg py-2 px-2 text-[11px] font-medium text-zinc-100 flex items-center justify-center gap-1.5"
           >
-            {copiedMode === 'prompt' ? <Check className="w-3.5 h-3.5 text-[#3ee6c1]" /> : <Sparkles className="w-3.5 h-3.5 text-zinc-400" />}
+            {copiedMode === 'prompt' ? <Check className="w-3.5 h-3.5 text-[var(--vyro-accent)]" /> : <Sparkles className="w-3.5 h-3.5 text-zinc-400" />}
             <span>{copiedMode === 'prompt' ? 'Copied' : 'Prompt'}</span>
           </button>
         </div>
 
         {/* One-line Command Shell */}
         <form onSubmit={handleRun} className="flex items-center gap-2 rounded-lg bg-[#09090b] border border-white/10 px-3 py-2 focus-within:border-white/25">
-          <Terminal className="w-3.5 h-3.5 text-[#3ee6c1] shrink-0" />
+          <Terminal className="w-3.5 h-3.5 text-[var(--vyro-accent)] shrink-0" />
           <input
             type="text"
             value={cmdInput}
@@ -168,7 +168,7 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
             placeholder=">open example.com | >set searchEngine brave | >help"
             className="flex-1 bg-transparent vx-mono text-[11.5px] text-zinc-100 placeholder-zinc-500 focus:outline-none"
           />
-          <button type="submit" className="vx-mono text-[10.5px] font-semibold text-[#3ee6c1]">
+          <button type="submit" className="vx-mono text-[10.5px] font-semibold text-[var(--vyro-accent)]">
             RUN
           </button>
         </form>

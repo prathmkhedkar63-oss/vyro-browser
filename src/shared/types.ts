@@ -4,6 +4,13 @@ export type EqPreset = 'flat' | 'warm' | 'bass' | 'vocal';
 export type SleepTimerMinutes = 0 | 15 | 30 | 60;
 export type PermissionDecision = 'allow' | 'deny' | 'ask';
 export type PermissionKind = 'camera' | 'microphone' | 'location' | 'notifications';
+export type AccentPreset = 'mint' | 'blue' | 'violet' | 'amber';
+export type UiDensity = 'comfortable' | 'compact';
+
+export interface WorkspaceItem {
+  id: string;
+  name: string;
+}
 
 export interface TabGradient {
   from: string;
@@ -13,6 +20,7 @@ export interface TabGradient {
 
 export interface TabItem {
   id: string;
+  workspaceId?: string;
   title: string;
   url: string;
   favicon?: string;
@@ -151,8 +159,9 @@ export interface DownloadItem {
   filename: string;
   url: string;
   sizeBytes: number;
+  receivedBytes?: number;
   progress: number;
-  state: 'progressing' | 'completed' | 'failed';
+  state: 'progressing' | 'paused' | 'completed' | 'failed' | 'cancelled';
   path?: string;
   startedAt: number;
 }
@@ -196,6 +205,12 @@ export interface VyroSettings {
   onboardingComplete: boolean;
   showFloatingHeadphones: boolean;
   showFloatingTabBubble: boolean;
+  accentPreset: AccentPreset;
+  uiDensity: UiDensity;
+  highContrast: boolean;
+  restoreSessionOnStartup: boolean;
+  workspaces: WorkspaceItem[];
+  activeWorkspaceId: string;
 }
 
 export interface ReleaseUpdateInfo {
@@ -229,17 +244,17 @@ export interface HeliosStatsSummary {
   };
 }
 
-export interface VpnStatus {
+export interface LanternLaunchResult {
   platformSupported: boolean;
-  configured: boolean;
-  connected: boolean;
-  clientInstalled: boolean;
-  serviceInstalled: boolean;
+  appInstalled: boolean;
+  launchRequested: boolean;
+  installUrl: string;
   message?: string;
 }
 
 export type BrowserUtilityAction =
   | 'readerMode'
+  | 'translate'
   | 'findInPage'
   | 'desktopMode'
   | 'elementZap'
@@ -253,9 +268,7 @@ export type BrowserUtilityAction =
 
 export interface VyroAPI {
   vpn: {
-    getStatus: () => Promise<VpnStatus>;
-    saveConfig: (config: string) => Promise<VpnStatus>;
-    setEnabled: (enabled: boolean) => Promise<VpnStatus>;
+    openLantern: () => Promise<LanternLaunchResult>;
   };
   tabs: {
     list: () => Promise<TabItem[]>;
@@ -263,6 +276,7 @@ export interface VyroAPI {
     create: (options?: { url?: string; isPrivate?: boolean; activate?: boolean }) => Promise<TabItem>;
     close: (tabId: string) => Promise<{ closed: ClosedTabEntry | null; activeId: string | null }>;
     switch: (tabId: string) => Promise<TabItem | null>;
+    setWorkspace: (tabId: string, workspaceId: string) => Promise<TabItem | null>;
     restoreClosed: () => Promise<TabItem | null>;
     reload: (tabId?: string) => Promise<void>;
     stop: (tabId?: string) => Promise<void>;
@@ -307,6 +321,10 @@ export interface VyroAPI {
   downloads: {
     list: () => Promise<DownloadItem[]>;
     add: (item: Omit<DownloadItem, 'id' | 'startedAt'>) => Promise<DownloadItem>;
+    pause: (id: string) => Promise<boolean>;
+    resume: (id: string) => Promise<boolean>;
+    cancel: (id: string) => Promise<boolean>;
+    showInFolder: (id: string) => Promise<boolean>;
     remove: (id: string) => Promise<void>;
     clear: () => Promise<void>;
   };

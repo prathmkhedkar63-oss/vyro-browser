@@ -15,7 +15,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(VyroAudioPlugin.class);
-        registerPlugin(VyroVpnPlugin.class);
+        registerPlugin(VyroLanternPlugin.class);
         registerPlugin(VyroWebViewPlugin.class);
         super.onCreate(savedInstanceState);
     }

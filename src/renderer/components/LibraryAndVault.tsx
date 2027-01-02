@@ -1,17 +1,21 @@
-﻿import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bookmark,
   Download,
+  FolderOpen,
   Fingerprint,
   History,
   KeyRound,
   Lock,
+  Pause,
+  Play,
   Plus,
   RotateCcw,
   Trash2,
   Unlock,
   WifiOff,
   X,
+  XCircle,
 } from 'lucide-react';
 import type { BookmarkItem, ClosedTabEntry, DownloadItem, HistoryEntry, VaultItem } from '../../shared/types';
 import { decryptVaultSecret, encryptVaultSecret } from '../../engine/vaultCrypto';
@@ -39,6 +43,7 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([]);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [downloads, setDownloads] = useState<DownloadItem[]>([]);
+  const [downloadError, setDownloadError] = useState('');
 
   const [vaultInit, setVaultInit] = useState(false);
   const [vaultUnlocked, setVaultUnlocked] = useState(false);
@@ -65,6 +70,25 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
     });
   }, [open]);
 
+  useEffect(() => {
+    if (!open || section !== 'downloads') return;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const current = await window.vyro.downloads.list();
+        if (active) setDownloads(current);
+      } catch (error) {
+        if (active) setDownloadError(error instanceof Error ? error.message : String(error));
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 900);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [open, section]);
+
   if (!open) return null;
 
   const handleVaultSubmit = async (biometric = false) => {
@@ -88,6 +112,17 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
     }
     setVaultUnlocked(true);
     setVaultItems(await window.vyro.vault.listItems());
+  };
+
+  const handleDownloadAction = async (action: 'pause' | 'resume' | 'cancel' | 'showInFolder', id: string) => {
+    setDownloadError('');
+    try {
+      const succeeded = await window.vyro.downloads[action](id);
+      if (!succeeded) setDownloadError('That download is no longer available for this action.');
+      setDownloads(await window.vyro.downloads.list());
+    } catch (error) {
+      setDownloadError(error instanceof Error ? error.message : String(error));
+    }
   };
 
   const handleAddVaultSecret = async () => {
@@ -183,7 +218,7 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
             className="vx-panel rounded-lg px-3 py-2 flex items-center justify-between text-[12px] hover:border-white/25"
           >
             <span className="text-zinc-300 truncate">Closed: {lastClosed.tab.title}</span>
-            <span className="vx-mono text-[11px] text-[#3ee6c1] flex items-center gap-1 shrink-0">
+            <span className="vx-mono text-[11px] text-[var(--vyro-accent)] flex items-center gap-1 shrink-0">
               <RotateCcw className="w-3 h-3" />
               <span>Restore</span>
             </span>
@@ -270,27 +305,81 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
         )}
 
         {section === 'downloads' && (
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10.5px] text-zinc-500">Saved in Downloads. Verify files before opening.</p>
+              <button
+                type="button"
+                aria-label="Clear download history"
+                onClick={async () => {
+                  await window.vyro.downloads.clear();
+                  setDownloads(await window.vyro.downloads.list());
+                }}
+                className="vx-panel-2 rounded-md px-2 py-1 text-[10.5px] text-zinc-400 hover:text-zinc-100"
+              >
+                Clear
+              </button>
+            </div>
+            {downloadError && <p role="alert" className="text-[11px] text-rose-300">{downloadError}</p>}
             {downloads.map((dl) => (
-              <div key={dl.id} className="vx-panel rounded-lg px-3 py-2.5 flex items-center justify-between gap-2.5">
-                <div className="min-w-0">
+              <div key={dl.id} className="vx-panel rounded-lg px-3 py-2.5 flex items-center gap-2.5">
+                <Download className="h-4 w-4 shrink-0 text-zinc-500" />
+                <div className="min-w-0 flex-1">
                   <p className="text-[12.5px] font-medium text-zinc-100 truncate">{dl.filename}</p>
                   <p className="vx-mono text-[10.5px] text-zinc-500">
-                    {(dl.sizeBytes / 1024).toFixed(0)} KB · {dl.state}
+                    {dl.state === 'progressing' || dl.state === 'paused'
+                      ? `${((dl.receivedBytes ?? 0) / 1024).toFixed(0)} KB received · ${dl.progress}% · ${dl.state}`
+                      : `${(dl.sizeBytes / 1024).toFixed(0)} KB · ${dl.state}`}
                   </p>
+                  {(dl.state === 'progressing' || dl.state === 'paused') && (
+                    <div
+                      className="mt-1 h-1 overflow-hidden rounded bg-white/10"
+                      role="progressbar"
+                      aria-label={`Download progress for ${dl.filename}`}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={dl.progress}
+                    >
+                      <div className="h-full bg-[var(--vyro-accent)]" style={{ width: `${dl.progress}%` }} />
+                    </div>
+                  )}
                 </div>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await window.vyro.downloads.remove(dl.id);
-                    setDownloads(await window.vyro.downloads.list());
-                  }}
-                  className="text-zinc-500 hover:text-rose-300"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                {dl.state === 'progressing' && (
+                  <button type="button" aria-label={`Pause ${dl.filename}`} onClick={() => void handleDownloadAction('pause', dl.id)} className="text-zinc-500 hover:text-zinc-100">
+                    <Pause className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                {dl.state === 'paused' && (
+                  <button type="button" aria-label={`Resume ${dl.filename}`} onClick={() => void handleDownloadAction('resume', dl.id)} className="text-zinc-500 hover:text-zinc-100">
+                    <Play className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                {(dl.state === 'progressing' || dl.state === 'paused') && (
+                  <button type="button" aria-label={`Cancel ${dl.filename}`} onClick={() => void handleDownloadAction('cancel', dl.id)} className="text-zinc-500 hover:text-rose-300">
+                    <XCircle className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                {dl.state === 'completed' && dl.path && (
+                  <button type="button" aria-label={`Show ${dl.filename} in folder`} onClick={() => void handleDownloadAction('showInFolder', dl.id)} className="text-zinc-500 hover:text-zinc-100">
+                    <FolderOpen className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                {dl.state !== 'progressing' && dl.state !== 'paused' && (
+                  <button
+                    type="button"
+                    aria-label={`Remove ${dl.filename} from history`}
+                    onClick={async () => {
+                      await window.vyro.downloads.remove(dl.id);
+                      setDownloads(await window.vyro.downloads.list());
+                    }}
+                    className="text-zinc-500 hover:text-rose-300"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             ))}
+            {downloads.length === 0 && <p className="py-6 text-center text-[12px] text-zinc-500">No downloads yet.</p>}
           </div>
         )}
 
@@ -307,7 +396,7 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
             {!vaultUnlocked ? (
               <div className="flex flex-col items-center text-center gap-3 py-3">
                 <div className="w-11 h-11 rounded-lg vx-panel-2 flex items-center justify-center">
-                  <KeyRound className="w-5 h-5 text-[#3ee6c1]" />
+                  <KeyRound className="w-5 h-5 text-[var(--vyro-accent)]" />
                 </div>
                 <div>
                   <h3 className="text-[14px] font-semibold text-zinc-100">
@@ -336,7 +425,7 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
                       type="button"
                       onClick={() => handleVaultSubmit(true)}
                       aria-label="Biometric Unlock"
-                      className="vx-panel-2 px-3 rounded-lg text-[#3ee6c1] flex items-center justify-center"
+                      className="vx-panel-2 px-3 rounded-lg text-[var(--vyro-accent)] flex items-center justify-center"
                     >
                       <Fingerprint className="w-4 h-4" />
                     </button>
@@ -346,7 +435,7 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
             ) : (
               <div className="flex flex-col gap-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="vx-mono text-[11px] text-[#3ee6c1] flex items-center gap-1.5">
+                  <span className="vx-mono text-[11px] text-[var(--vyro-accent)] flex items-center gap-1.5">
                     <Unlock className="w-3.5 h-3.5" />
                     <span>UNLOCKED · AES-256-GCM</span>
                   </span>
@@ -399,7 +488,7 @@ export const LibraryAndVault: React.FC<LibraryHubProps> = ({
                     <button
                       type="button"
                       onClick={() => handleRevealSecret(item)}
-                      className="vx-mono text-[10.5px] text-[#3ee6c1] shrink-0"
+                      className="vx-mono text-[10.5px] text-[var(--vyro-accent)] shrink-0"
                     >
                       {decryptedMap[item.id] ? 'Hide' : 'Show'}
                     </button>

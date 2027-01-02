@@ -4,6 +4,7 @@ import {
   ArrowRight,
   ChevronDown,
   ChevronUp,
+  Globe2,
   Home,
   Layers,
   Lock,
@@ -83,6 +84,15 @@ export const App: React.FC = () => {
     onboardingComplete: true,
     showFloatingHeadphones: false,
     showFloatingTabBubble: false,
+    accentPreset: 'mint',
+    uiDensity: 'comfortable',
+    highContrast: false,
+    restoreSessionOnStartup: false,
+    workspaces: [
+      { id: 'personal', name: 'Personal' },
+      { id: 'work', name: 'Work' },
+    ],
+    activeWorkspaceId: 'personal',
   });
   const [auth, setAuth] = useState<AuthAccountStatus>({
     googleSignedIn: false,
@@ -107,6 +117,7 @@ export const App: React.FC = () => {
   const [bundleStale, setBundleStale] = useState(false);
   const [refreshingBundle, setRefreshingBundle] = useState(false);
   const [dockCompact, setDockCompact] = useState(false);
+  const [splitViewActive, setSplitViewActive] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [viewportWidth, setViewportWidth] = useState<number>(
     typeof window !== 'undefined' ? window.innerWidth : 1240,
@@ -127,8 +138,22 @@ export const App: React.FC = () => {
   const isMobileUi = isMobilePreview || viewportWidth < 768;
 
   const activeTab = useMemo(() => tabs.find((t) => t.id === activeTabId) ?? tabs[0], [tabs, activeTabId]);
+  const workspaceTabs = useMemo(
+    () => tabs.filter((tab) => (tab.workspaceId ?? 'personal') === settings.activeWorkspaceId),
+    [tabs, settings.activeWorkspaceId],
+  );
+  const recentSites = useMemo(() => {
+    const seen = new Set<string>();
+    return history.filter((entry) => {
+      const domain = extractDomain(entry.url);
+      if (entry.url.startsWith('vyro://') || seen.has(domain)) return false;
+      seen.add(domain);
+      return true;
+    }).slice(0, 6);
+  }, [history]);
   const currentDomain = useMemo(() => extractDomain(activeTab?.url ?? 'vyro://home'), [activeTab?.url]);
   const isHome = !activeTab || activeTab.url.startsWith('vyro://');
+  const isSecure = activeTab?.url.startsWith('https://') ?? false;
   const isBookmarked = useMemo(
     () => Boolean(activeTab && !isHome && bookmarks.some((b) => b.url === activeTab.url)),
     [activeTab, isHome, bookmarks],
@@ -226,11 +251,48 @@ export const App: React.FC = () => {
         await api.tabs.create({ url: 'vyro://home', activate: true });
         setTabs(await api.tabs.list());
         setActiveTabId(await api.tabs.getActiveId());
+      } else if (action === 'reopenTab') {
+        const restored = await api.tabs.restoreClosed();
+        if (restored) {
+          setLastClosed(null);
+          setTabs(await api.tabs.list());
+          setActiveTabId(await api.tabs.getActiveId());
+        }
+      } else if (action === 'closeTab') {
+        const currentId = await api.tabs.getActiveId();
+        if (currentId) {
+          const result = await api.tabs.close(currentId);
+          setLastClosed(result.closed);
+          setTabs(await api.tabs.list());
+          setActiveTabId(result.activeId);
+        }
+      } else if (action === 'nextTab' || action === 'prevTab') {
+        const list = await api.tabs.list();
+        const currentId = await api.tabs.getActiveId();
+        const currentIndex = list.findIndex((tab) => tab.id === currentId);
+        if (list.length > 0) {
+          const offset = action === 'nextTab' ? 1 : -1;
+          const next = list[(currentIndex + offset + list.length) % list.length];
+          await api.tabs.switch(next.id);
+          setTabs(list);
+          setActiveTabId(next.id);
+        }
       } else if (action === 'omnibox') setOmniboxOpen(true);
       else if (action === 'expandDock') setDockCompact(false);
       else if (action === 'tabs') setTabsOpen(true);
+      else if (action === 'findInPage') setFindBarOpen(true);
       else if (action === 'menu') setMenuOpen(true);
       else if (action === 'privacy') setPrivacyOpen(true);
+      else if (action === 'escape') {
+        setOmniboxOpen(false);
+        setTabsOpen(false);
+        setMenuOpen(false);
+        setPrivacyOpen(false);
+        setAccountsOpen(false);
+        setLibrarySection(null);
+        setSettingsOpen(false);
+        setFindBarOpen(false);
+      }
     });
     if (isMobilePreview) {
       api.system.checkBundleUpdated?.().then(({ stale }) => setBundleStale(stale)).catch(() => {});
@@ -265,6 +327,7 @@ export const App: React.FC = () => {
   // Measure actual top chrome & bottom chrome so Electron WebContentsView / Android WebView sit flush with zero overlap
   useEffect(() => {
     const syncInsets = () => {
+      if (typeof window === 'undefined') return;
       setViewportWidth(window.innerWidth);
       const top = headerRef.current ? Math.ceil(headerRef.current.getBoundingClientRect().bottom) : 0;
       const viewportHeight = window.innerHeight;
@@ -374,6 +437,62 @@ export const App: React.FC = () => {
     setActiveTabId(await window.vyro.tabs.getActiveId());
   }, []);
 
+  const handleCreateWorkspace = useCallback(async (name: string) => {
+    const baseId = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'workspace';
+    const id = `${baseId}-${Date.now().toString(36)}`;
+    const updated = await window.vyro.settings.update({
+      workspaces: [...settings.workspaces, { id, name }],
+      activeWorkspaceId: id,
+    });
+    setSettings(updated);
+  }, [settings.workspaces]);
+
+  const handleSelectWorkspace = useCallback(async (id: string) => {
+    setSettings(await window.vyro.settings.update({ activeWorkspaceId: id }));
+    const workspaceTab = tabs.find((tab) => (tab.workspaceId ?? 'personal') === id);
+    if (workspaceTab) {
+      await window.vyro.tabs.switch(workspaceTab.id);
+      setActiveTabId(workspaceTab.id);
+    } else {
+      await window.vyro.tabs.create({ url: 'vyro://home', activate: true });
+      setTabs(await window.vyro.tabs.list());
+      setActiveTabId(await window.vyro.tabs.getActiveId());
+    }
+  }, [tabs]);
+
+  const handleAssignWorkspace = useCallback(async (tabId: string, workspaceId: string) => {
+    const updated = await window.vyro.tabs.setWorkspace(tabId, workspaceId);
+    if (!updated) return;
+    let updatedTabs = await window.vyro.tabs.list();
+    setTabs(updatedTabs);
+    if (tabId === activeTabId && workspaceId !== settings.activeWorkspaceId) {
+      const replacement = updatedTabs.find((tab) =>
+        (tab.workspaceId ?? 'personal') === settings.activeWorkspaceId,
+      );
+      if (replacement) {
+        await window.vyro.tabs.switch(replacement.id);
+        setActiveTabId(replacement.id);
+      } else {
+        await window.vyro.tabs.create({ url: 'vyro://home', activate: true });
+        updatedTabs = await window.vyro.tabs.list();
+        setTabs(updatedTabs);
+        setActiveTabId(await window.vyro.tabs.getActiveId());
+      }
+    }
+  }, [activeTabId, settings.activeWorkspaceId]);
+
+  const handleSplitView = useCallback(async (ids: [string, string]) => {
+    await window.vyro.tabs.setSplitView(ids);
+    setSplitViewActive(true);
+    setTabsOpen(false);
+    showToast('Split view enabled');
+  }, [showToast]);
+
+  const handleExitSplitView = useCallback(async () => {
+    await window.vyro.tabs.setSplitView(null);
+    setSplitViewActive(false);
+  }, []);
+
   const handleCloseTab = useCallback(async (id: string) => {
     const res = await window.vyro.tabs.close(id);
     setLastClosed(res.closed);
@@ -417,6 +536,12 @@ export const App: React.FC = () => {
             ? `<h1>${activeTab?.title ?? 'Reader'}</h1><p>${res.data.replace(/</g, '&lt;')}</p>`
             : `<h1>${activeTab?.title ?? 'Reader Mode'}</h1><p>Clean reader view active.</p>`,
         );
+      } else if (action === 'translate' && activeTab && !activeTab.url.startsWith('vyro://')) {
+        const url = `https://translate.google.com/translate?sl=auto&tl=en&u=${encodeURIComponent(activeTab.url)}`;
+        await window.vyro.tabs.create({ url, activate: true });
+        setTabs(await window.vyro.tabs.list());
+        setActiveTabId(await window.vyro.tabs.getActiveId());
+        showToast('Opened Google Translate in a new tab');
       } else if (action === 'qrShare') {
         setQrOpen(true);
       } else if (action === 'screenshot') {
@@ -438,12 +563,59 @@ export const App: React.FC = () => {
     else if (sec === 'privateTab') await handleCreateTab(true);
   }, [handleCreateTab]);
 
+  useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && (
+        target.isContentEditable || target.matches('input, textarea, select')
+      )) return;
+      const modifier = event.ctrlKey || event.metaKey;
+      const key = event.key.toLowerCase();
+      if (modifier && !event.altKey && key === 'l') {
+        event.preventDefault();
+        setOmniboxOpen(true);
+      } else if (modifier && !event.shiftKey && key === 't') {
+        event.preventDefault();
+        void handleCreateTab(false);
+      } else if (modifier && !event.shiftKey && key === 'w' && activeTabId) {
+        event.preventDefault();
+        void handleCloseTab(activeTabId);
+      } else if (modifier && event.shiftKey && key === 't') {
+        event.preventDefault();
+        void window.vyro.tabs.restoreClosed().then(async (restored) => {
+          if (!restored) return;
+          setLastClosed(null);
+          setTabs(await window.vyro.tabs.list());
+          setActiveTabId(await window.vyro.tabs.getActiveId());
+        });
+      } else if (modifier && event.shiftKey && key === 'a') {
+        event.preventDefault();
+        setTabsOpen(true);
+      }
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, [activeTabId, handleCloseTab, handleCreateTab]);
+
   const rootClasses = `vyro-root h-screen w-screen flex flex-col bg-[#09090b] text-zinc-100 overflow-hidden relative ${
     settings.reducedMotionOverride === 'reduce' ? 'vyro-reduced-motion' : ''
   }`;
 
   return (
-    <div className={rootClasses} style={{ paddingBottom: keyboardOffset }}>
+    <div
+      className={rootClasses}
+      data-density={settings.uiDensity}
+      data-contrast={settings.highContrast ? 'high' : 'normal'}
+      style={{
+        paddingBottom: keyboardOffset,
+        '--vyro-accent': {
+          mint: '#3ee6c1',
+          blue: '#60a5fa',
+          violet: '#a78bfa',
+          amber: '#fbbf24',
+        }[settings.accentPreset],
+      } as React.CSSProperties}
+    >
       {/* Top Browser Chrome (Chrome / Brave Style for Desktop & Mobile) */}
       <header ref={headerRef} className="shrink-0 z-30 bg-[#09090b] border-b border-white/[0.08]">
         {/* Mobile APK Preview Inspector Controls */}
@@ -454,7 +626,7 @@ export const App: React.FC = () => {
             style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
           >
             <div className="flex items-center gap-2">
-              <span className={`w-1.5 h-1.5 rounded-full ${bundleStale ? 'bg-amber-400' : 'bg-[#3ee6c1]'}`} />
+              <span className={`w-1.5 h-1.5 rounded-full ${bundleStale ? 'bg-amber-400' : 'bg-[var(--vyro-accent)]'}`} />
               <span className="vx-mono text-[10px] uppercase tracking-[0.14em] text-zinc-400">Mobile Preview</span>
             </div>
             <div className="flex items-center gap-1" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
@@ -500,7 +672,7 @@ export const App: React.FC = () => {
           <div className="flex flex-col">
             {/* Desktop Tab Strip */}
             <div className="h-9 px-2 pt-1 bg-[#09090b] flex items-center gap-1 overflow-x-auto no-scrollbar border-b border-white/[0.06]">
-              {tabs.map((tab) => {
+              {workspaceTabs.map((tab) => {
                 const isActive = tab.id === activeTab?.id;
                 const domain = tab.url.startsWith('vyro://') ? 'New Tab' : tab.title || extractDomain(tab.url);
                 return (
@@ -544,7 +716,7 @@ export const App: React.FC = () => {
               </button>
               <div className="flex-1" />
               <span className="vx-mono text-[10px] text-zinc-500 px-2 hidden lg:inline">
-                {activeTab?.isPrivate ? 'PRIVATE · ' : ''}HELIOS-WEB READY
+                {activeTab?.isPrivate ? 'PRIVATE · ' : ''}{settings.workspaces.find((space) => space.id === settings.activeWorkspaceId)?.name ?? 'WORKSPACE'}
               </span>
             </div>
 
@@ -588,13 +760,15 @@ export const App: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setOmniboxOpen(true)}
-                  aria-label="Search or enter address"
+                  aria-label={isHome ? 'Search or enter address' : isSecure ? 'Address bar, secure HTTPS connection' : 'Address bar, connection not secure'}
                   className="flex-1 min-w-0 flex items-center gap-2 text-left"
                 >
                   {isHome ? (
                     <Search className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
                   ) : (
-                    <Lock className="w-3.5 h-3.5 text-[#3ee6c1] shrink-0" />
+                    isSecure
+                      ? <Lock aria-label="Secure HTTPS connection" className="w-3.5 h-3.5 text-[var(--vyro-accent)] shrink-0" />
+                      : <Globe2 aria-label="Connection is not secure" className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                   )}
                   <span className="truncate text-[12.5px] text-zinc-200 vx-mono">
                     {isHome ? 'Search, URL, or >command' : activeTab?.url}
@@ -610,7 +784,7 @@ export const App: React.FC = () => {
                     }}
                     aria-label="Bookmark this page"
                     className={`w-6 h-6 rounded-full flex items-center justify-center ${
-                      isBookmarked ? 'text-[#3ee6c1]' : 'text-zinc-500 hover:text-zinc-200'
+                      isBookmarked ? 'text-[var(--vyro-accent)]' : 'text-zinc-500 hover:text-zinc-200'
                     }`}
                   >
                     <Star className={`w-3.5 h-3.5 ${isBookmarked ? 'fill-current' : ''}`} />
@@ -624,7 +798,7 @@ export const App: React.FC = () => {
                 onClick={() => setPrivacyOpen(true)}
                 className="h-8 px-2.5 rounded-full bg-[#09090b] border border-white/10 hover:border-white/25 vx-mono text-[10.5px] text-zinc-200 flex items-center gap-1.5 shrink-0"
               >
-                <Shield className={`w-3.5 h-3.5 ${privacy.globalShieldsEnabled ? 'text-[#3ee6c1]' : 'text-amber-400'}`} />
+                <Shield className={`w-3.5 h-3.5 ${privacy.globalShieldsEnabled ? 'text-[var(--vyro-accent)]' : 'text-amber-400'}`} />
                 <span>{privacy.totalBlocked} Blocked</span>
               </button>
               <button
@@ -633,7 +807,7 @@ export const App: React.FC = () => {
                 aria-label="Accounts and Sign In"
                 className={`h-8 px-2.5 rounded-full border vx-mono text-[10.5px] flex items-center gap-1.5 shrink-0 ${
                   anyAccountSignedIn
-                    ? 'bg-[#3ee6c1]/10 border-[#3ee6c1]/35 text-[#3ee6c1]'
+                    ? 'bg-[var(--vyro-accent)]/10 border-[var(--vyro-accent)]/35 text-[var(--vyro-accent)]'
                     : 'bg-[#09090b] border-white/10 text-zinc-300 hover:border-white/25'
                 }`}
               >
@@ -646,7 +820,7 @@ export const App: React.FC = () => {
                 aria-label="Open Agent & CLI Drawer"
                 className={`h-8 px-2.5 rounded-full border vx-mono text-[10.5px] flex items-center gap-1 shrink-0 ${
                   agentStatus.enabled && !agentStatus.paused
-                    ? 'border-[#3ee6c1]/40 text-[#3ee6c1] bg-[#3ee6c1]/10'
+                    ? 'border-[var(--vyro-accent)]/40 text-[var(--vyro-accent)] bg-[var(--vyro-accent)]/10'
                     : 'border-white/10 text-zinc-300 bg-[#09090b] hover:border-white/25'
                 }`}
               >
@@ -660,7 +834,7 @@ export const App: React.FC = () => {
                 className="h-8 px-2 rounded-full bg-[#09090b] border border-white/10 hover:border-white/25 vx-mono text-[11px] text-zinc-200 flex items-center gap-1 shrink-0"
               >
                 <Layers className="w-3.5 h-3.5 text-zinc-400" />
-                <span>{tabs.length}</span>
+                <span>{workspaceTabs.length}</span>
               </button>
               <button
                 type="button"
@@ -684,7 +858,7 @@ export const App: React.FC = () => {
                 onClick={() => setPrivacyOpen(true)}
                 className="vx-panel h-7 px-2 rounded-md vx-mono text-[10.5px] text-zinc-200 flex items-center gap-1"
               >
-                <Shield className={`w-3 h-3 ${privacy.globalShieldsEnabled ? 'text-[#3ee6c1]' : 'text-amber-400'}`} />
+                <Shield className={`w-3 h-3 ${privacy.globalShieldsEnabled ? 'text-[var(--vyro-accent)]' : 'text-amber-400'}`} />
                 <span>{privacy.totalBlocked} Blocked</span>
               </button>
               <button
@@ -693,7 +867,7 @@ export const App: React.FC = () => {
                 aria-label="Accounts and Sign In"
                 className={`h-7 px-2 rounded-md border vx-mono text-[10px] flex items-center gap-1 ${
                   anyAccountSignedIn
-                    ? 'border-[#3ee6c1]/35 text-[#3ee6c1] bg-[#3ee6c1]/10'
+                    ? 'border-[var(--vyro-accent)]/35 text-[var(--vyro-accent)] bg-[var(--vyro-accent)]/10'
                     : 'border-white/10 text-zinc-300 bg-[#111114]'
                 }`}
               >
@@ -706,7 +880,7 @@ export const App: React.FC = () => {
                 aria-label="Open Agent & CLI Drawer"
                 className={`h-7 px-2 rounded-md border vx-mono text-[10px] font-medium flex items-center gap-1 ${
                   agentStatus.enabled && !agentStatus.paused
-                    ? 'border-[#3ee6c1]/40 text-[#3ee6c1] bg-[#3ee6c1]/10'
+                    ? 'border-[var(--vyro-accent)]/40 text-[var(--vyro-accent)] bg-[var(--vyro-accent)]/10'
                     : 'border-white/10 text-zinc-300 bg-[#111114]'
                 }`}
               >
@@ -729,11 +903,22 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setOmniboxOpen(true)}
-              aria-label="Search or enter address"
+              aria-label={isSecure ? 'Address bar, secure HTTPS connection' : 'Address bar, connection not secure'}
               className="flex-1 min-w-0 h-8 px-3 rounded-full bg-[#09090b] border border-white/10 vx-mono text-[11.5px] text-zinc-200 flex items-center gap-1.5"
             >
-              <Lock className="w-3 h-3 text-[#3ee6c1] shrink-0" />
+              {isSecure
+                ? <Lock aria-label="Secure HTTPS connection" className="w-3 h-3 text-[var(--vyro-accent)] shrink-0" />
+                : <Globe2 aria-label="Connection is not secure" className="w-3 h-3 text-amber-400 shrink-0" />}
               <span className="truncate">{currentDomain}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPrivacyOpen(true)}
+              aria-label="Open site privacy controls"
+              title="Site privacy controls"
+              className="w-7 h-8 rounded-full flex items-center justify-center text-zinc-300 shrink-0"
+            >
+              <Shield className={`h-3.5 w-3.5 ${privacy.globalShieldsEnabled ? 'text-[var(--vyro-accent)]' : 'text-amber-400'}`} />
             </button>
             <button
               type="button"
@@ -798,7 +983,7 @@ export const App: React.FC = () => {
                   onClick={() => handleSignIn('google')}
                   className={`px-2.5 py-1 rounded-full border ${
                     auth.googleSignedIn
-                      ? 'border-[#3ee6c1]/35 text-[#3ee6c1] bg-[#3ee6c1]/10'
+                      ? 'border-[var(--vyro-accent)]/35 text-[var(--vyro-accent)] bg-[var(--vyro-accent)]/10'
                       : 'border-white/10 text-zinc-300 bg-[#111114] hover:border-white/25'
                   }`}
                 >
@@ -809,7 +994,7 @@ export const App: React.FC = () => {
                   onClick={() => handleSignIn('github')}
                   className={`px-2.5 py-1 rounded-full border ${
                     auth.githubSignedIn
-                      ? 'border-[#3ee6c1]/35 text-[#3ee6c1] bg-[#3ee6c1]/10'
+                      ? 'border-[var(--vyro-accent)]/35 text-[var(--vyro-accent)] bg-[var(--vyro-accent)]/10'
                       : 'border-white/10 text-zinc-300 bg-[#111114] hover:border-white/25'
                   }`}
                 >
@@ -855,7 +1040,7 @@ export const App: React.FC = () => {
                   onClick={() => setTabsOpen(true)}
                   className="vx-mono text-[10.5px] text-zinc-400 hover:text-zinc-100"
                 >
-                  {tabs.length} Open
+                  {workspaceTabs.length} Open
                 </button>
               </div>
               <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
@@ -873,10 +1058,36 @@ export const App: React.FC = () => {
               </div>
             </section>
 
+            {recentSites.length > 0 && (
+              <section aria-label="Recent sites" className="flex flex-col gap-2">
+                <span className="vx-mono text-[10px] uppercase tracking-[0.14em] text-zinc-500">Recent sites</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
+                  {recentSites.map((entry) => (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      onClick={() => void handleNavigate(entry.url)}
+                      className="vx-panel rounded-lg px-3 py-2 flex min-w-0 items-center gap-2 text-left hover:border-white/25"
+                    >
+                      <SiteFavicon url={entry.url} title={entry.title} size={18} />
+                      <span className="min-w-0">
+                        <span className="block truncate text-[11.5px] text-zinc-200">
+                          {entry.title || extractDomain(entry.url)}
+                        </span>
+                        <span className="block truncate vx-mono text-[10px] text-zinc-500">
+                          {extractDomain(entry.url)}
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+
             {/* Brave-style Compact Telemetry + AI Plane Strip */}
             <div className="vx-panel rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 vx-mono text-[10.5px] text-zinc-400">
               <span className="flex items-center gap-2 min-w-0 truncate">
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${privacy.globalShieldsEnabled ? 'bg-[#3ee6c1]' : 'bg-amber-400'}`} />
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${privacy.globalShieldsEnabled ? 'bg-[var(--vyro-accent)]' : 'bg-amber-400'}`} />
                 <span className="truncate">
                   {privacy.globalShieldsEnabled ? 'SHIELD ON' : 'SHIELD PAUSED'} · {privacy.totalBlocked} blk · DoH · {tabs.length} tabs
                 </span>
@@ -884,7 +1095,7 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setAgentDrawerOpen(true)}
-                className="text-zinc-300 hover:text-[#3ee6c1] shrink-0"
+                className="text-zinc-300 hover:text-[var(--vyro-accent)] shrink-0"
               >
                 {agentStatus.enabled ? (agentStatus.paused ? 'agent:paused' : 'agent:ready') : 'agent:cli'}
               </button>
@@ -943,7 +1154,7 @@ export const App: React.FC = () => {
                 onClick={() => setOmniboxOpen(true)}
                 className="min-w-0 flex items-center gap-1.5 vx-mono text-[11px] text-zinc-200"
               >
-                <Lock className="w-3 h-3 text-[#3ee6c1] shrink-0" />
+                <Lock className="w-3 h-3 text-[var(--vyro-accent)] shrink-0" />
                 <span className="truncate max-w-[140px]">{currentDomain}</span>
               </button>
               <button
@@ -952,7 +1163,7 @@ export const App: React.FC = () => {
                 aria-label="Expand browser bar"
                 className="vx-mono text-[10.5px] text-zinc-400 hover:text-zinc-100 flex items-center gap-0.5 shrink-0"
               >
-                <span>{tabs.length}</span>
+                <span>{workspaceTabs.length}</span>
                 <ChevronUp className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -1022,13 +1233,27 @@ export const App: React.FC = () => {
         open={tabsOpen}
         tabs={tabs}
         activeTabId={activeTabId}
+        workspaces={settings.workspaces}
+        activeWorkspaceId={settings.activeWorkspaceId}
         lastClosed={lastClosed}
         onSelectTab={async (id) => {
           await window.vyro.tabs.switch(id);
+          const selected = tabs.find((tab) => tab.id === id);
+          const selectedWorkspaceId = selected?.workspaceId ?? 'personal';
+          if (selected && selectedWorkspaceId !== settings.activeWorkspaceId) {
+            setSettings(await window.vyro.settings.update({ activeWorkspaceId: selectedWorkspaceId }));
+          }
           setActiveTabId(id);
           setTabsOpen(false);
         }}
         onCloseTab={handleCloseTab}
+        onSelectWorkspace={handleSelectWorkspace}
+        onAssignWorkspace={handleAssignWorkspace}
+        onCreateWorkspace={(name) => void handleCreateWorkspace(name)}
+        onSplitView={(ids) => void handleSplitView(ids)}
+        onExitSplitView={() => void handleExitSplitView()}
+        splitViewActive={splitViewActive}
+        splitViewSupported={isElectron}
         onCreateTab={async (isPrivate) => {
           await handleCreateTab(isPrivate);
           setTabsOpen(false);
